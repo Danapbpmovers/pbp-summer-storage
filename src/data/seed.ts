@@ -92,7 +92,6 @@ export const buSeed: CampusData = {
     { code: 'offcampus_delivery', name: 'Off-campus delivery, peak move-in, 9am–5pm', amount_cents: 9999, unit: 'flat' },
     { code: 'ship_ahead_tier_10', name: 'Ship Ahead Starter – up to 10 packages', amount_cents: 24900, unit: 'flat', note: 'Receiving, storage until move-in and curbside delivery.', included_qty: 10 },
     { code: 'ship_ahead_tier_20', name: 'Ship Ahead Standard – up to 20 packages', amount_cents: 40000, unit: 'flat', note: 'Receiving, storage until move-in and curbside delivery.', included_qty: 20 },
-    { code: 'ship_ahead_tier_35', name: 'Ship Ahead Max – up to 35 packages', amount_cents: 139965, unit: 'flat', note: 'Receiving, storage until move-in and curbside delivery.', included_qty: 35 },
     { code: 'ship_ahead_extra', name: 'Ship Ahead extra package – over your tier', amount_cents: 3999, unit: 'per_item', note: 'Charged as each extra package arrives.' },
     { code: 'ship_ahead_oversize', name: 'Ship Ahead oversize package', amount_cents: 2500, unit: 'per_item', note: 'Over 50 lb or longer than 36 in on any side.' },
     { code: 'ship_ahead_late', name: 'Ship Ahead late package – after the deadline', amount_cents: 1500, unit: 'per_item', note: 'Arrives after the deadline, before your delivery.' },

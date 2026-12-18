@@ -67,17 +67,16 @@ insert into public.fee_rules (campus_id, code, name, amount_cents, unit, note, i
   ((select id from public.campuses where slug = 'boston-university'), 'offcampus_delivery', 'Off-campus delivery, peak move-in, 9am–5pm', 9999, 'flat', null, null, 5),
   ((select id from public.campuses where slug = 'boston-university'), 'ship_ahead_tier_10', 'Ship Ahead Starter – up to 10 packages', 24900, 'flat', 'Receiving, storage until move-in and curbside delivery.', 10, 6),
   ((select id from public.campuses where slug = 'boston-university'), 'ship_ahead_tier_20', 'Ship Ahead Standard – up to 20 packages', 40000, 'flat', 'Receiving, storage until move-in and curbside delivery.', 20, 7),
-  ((select id from public.campuses where slug = 'boston-university'), 'ship_ahead_tier_35', 'Ship Ahead Max – up to 35 packages', 139965, 'flat', 'Receiving, storage until move-in and curbside delivery.', 35, 8),
-  ((select id from public.campuses where slug = 'boston-university'), 'ship_ahead_extra', 'Ship Ahead extra package – over your tier', 3999, 'per_item', 'Charged as each extra package arrives.', null, 9),
-  ((select id from public.campuses where slug = 'boston-university'), 'ship_ahead_oversize', 'Ship Ahead oversize package', 2500, 'per_item', 'Over 50 lb or longer than 36 in on any side.', null, 10),
-  ((select id from public.campuses where slug = 'boston-university'), 'ship_ahead_late', 'Ship Ahead late package – after the deadline', 1500, 'per_item', 'Arrives after the deadline, before your delivery.', null, 11),
-  ((select id from public.campuses where slug = 'boston-university'), 'ship_ahead_after_delivery', 'Ship Ahead package after delivery', 2500, 'per_item', 'Arrives after your delivery; goes out on the next delivery run.', null, 12),
-  ((select id from public.campuses where slug = 'boston-university'), 'late_scheduling', 'Late scheduling', 3999, 'flat', null, null, 13),
-  ((select id from public.campuses where slug = 'boston-university'), 'missed_appointment', 'Missed appointment / rescheduling', 4999, 'flat', null, null, 14),
-  ((select id from public.campuses where slug = 'boston-university'), 'shrinkwrap', 'Shrinkwrap – per item', 799, 'per_item', null, null, 15),
-  ((select id from public.campuses where slug = 'boston-university'), 'unthawed_fridge', 'Unthawed fridge', 5000, 'per_item', null, null, 16),
-  ((select id from public.campuses where slug = 'boston-university'), 'overweight', 'Overweight box – per lb over 50 lb', 125, 'per_lb', 'Maximum box weight is 75 lb.', null, 17),
-  ((select id from public.campuses where slug = 'boston-university'), 'late_payment', 'Late payment', 2500, 'flat', 'Plus $5 per week overdue.', null, 18)
+  ((select id from public.campuses where slug = 'boston-university'), 'ship_ahead_extra', 'Ship Ahead extra package – over your tier', 3999, 'per_item', 'Charged as each extra package arrives.', null, 8),
+  ((select id from public.campuses where slug = 'boston-university'), 'ship_ahead_oversize', 'Ship Ahead oversize package', 2500, 'per_item', 'Over 50 lb or longer than 36 in on any side.', null, 9),
+  ((select id from public.campuses where slug = 'boston-university'), 'ship_ahead_late', 'Ship Ahead late package – after the deadline', 1500, 'per_item', 'Arrives after the deadline, before your delivery.', null, 10),
+  ((select id from public.campuses where slug = 'boston-university'), 'ship_ahead_after_delivery', 'Ship Ahead package after delivery', 2500, 'per_item', 'Arrives after your delivery; goes out on the next delivery run.', null, 11),
+  ((select id from public.campuses where slug = 'boston-university'), 'late_scheduling', 'Late scheduling', 3999, 'flat', null, null, 12),
+  ((select id from public.campuses where slug = 'boston-university'), 'missed_appointment', 'Missed appointment / rescheduling', 4999, 'flat', null, null, 13),
+  ((select id from public.campuses where slug = 'boston-university'), 'shrinkwrap', 'Shrinkwrap – per item', 799, 'per_item', null, null, 14),
+  ((select id from public.campuses where slug = 'boston-university'), 'unthawed_fridge', 'Unthawed fridge', 5000, 'per_item', null, null, 15),
+  ((select id from public.campuses where slug = 'boston-university'), 'overweight', 'Overweight box – per lb over 50 lb', 125, 'per_lb', 'Maximum box weight is 75 lb.', null, 16),
+  ((select id from public.campuses where slug = 'boston-university'), 'late_payment', 'Late payment', 2500, 'flat', 'Plus $5 per week overdue.', null, 17)
 on conflict (campus_id, code) do nothing;
 
 insert into public.insurance_plans (campus_id, included_cents, addon_cents_per_100, max_per_box_cents, max_per_order_cents, claim_window_days) values
