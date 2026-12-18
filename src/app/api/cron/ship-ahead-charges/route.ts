@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { timingSafeEqual } from 'node:crypto'
+import { cronAuthorized } from '@/lib/cron'
 import { adminClient } from '@/lib/supabase/server'
 import { chargeSavedMethod, type ChargeResult } from '@/lib/billing'
 
@@ -12,16 +12,8 @@ export const dynamic = 'force-dynamic'
 /** Fees younger than this wait for the next run, so a family that pays right away isn't charged twice. */
 const GRACE_HOURS = 2
 
-function authorized(req: Request) {
-  const secret = process.env.CRON_SECRET
-  if (!secret) return false
-  const a = Buffer.from(req.headers.get('authorization') ?? '')
-  const b = Buffer.from(`Bearer ${secret}`)
-  return a.length === b.length && timingSafeEqual(a, b)
-}
-
 export async function GET(req: Request) {
-  if (!authorized(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
+  if (!cronAuthorized(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   const db = adminClient()
   if (!db) return NextResponse.json({ error: 'database not connected' }, { status: 503 })
 

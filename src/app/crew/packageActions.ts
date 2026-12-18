@@ -1,7 +1,7 @@
 'use server'
 import { getSession, isStaffRole, serverClient, adminClient } from '@/lib/supabase/server'
 import { carrierFor, findShipCode, normalizeShipCode, normalizeTracking, SIZE_CLASSES } from '@/lib/shipahead'
-import { applyPackageFees, notifyPackageReceived } from '@/lib/packages'
+import { afterPackageMatched } from '@/lib/packages'
 
 // Ship Ahead receiving at the warehouse: one package at a time.
 
@@ -132,8 +132,10 @@ export async function receivePackage(input: ReceiveInput) {
   }
 
   if (tracking) {
-    const { data: existing } = await sb.from('ship_packages').select('id, status').eq('tracking', tracking).maybeSingle()
+    const { data: existing } = await sb.from('ship_packages').select('id, status, retailer, description, added_by, tracker_id, carrier_status, carrier_delivered_at').eq('tracking', tracking).maybeSingle()
     if (existing && existing.status !== 'expected') throw new Error('This package was already received. Check the shelf instead.')
+    // Keep what the family typed and what the carrier reported.
+    if (existing) Object.assign(row, { retailer: existing.retailer, description: existing.description, added_by: existing.added_by, tracker_id: existing.tracker_id, carrier_status: existing.carrier_status, carrier_delivered_at: existing.carrier_delivered_at })
     // An expected row (tracking entered by the family) is replaced by the received one, which takes
     // this id so its photo path (packages/<id>/…) stays visible to the family.
     if (existing) await sb.from('ship_packages').delete().eq('id', existing.id)
@@ -148,10 +150,7 @@ async function finish(order: { id: string; ship_code: string; student_first_name
   if (!order) return { id, matched: false as const, shelf: row.shelf }
   let fees: string[] = []
   if (db) {
-    // The first package moves the order along.
-    await db.from('orders').update({ status: 'received', updated_at: new Date().toISOString() }).eq('id', order.id).in('status', ['confirmed', 'scheduled'])
-    await notifyPackageReceived(db, order.id, row)
-    fees = await applyPackageFees(db, id)
+    fees = await afterPackageMatched(db, order.id, id, row)
   }
   const { count } = db ? await db.from('ship_packages').select('id', { count: 'exact', head: true }).eq('order_id', order.id).neq('status', 'expected') : { count: null }
   return { id, matched: true as const, code: order.ship_code, student: `${order.student_first_name} ${order.student_last_name}`.trim(), shelf: row.shelf, count: count ?? null, fees }

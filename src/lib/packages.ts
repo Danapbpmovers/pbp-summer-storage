@@ -95,3 +95,38 @@ export async function applyPackageFees(db: SupabaseClient, packageId: string): P
   }
   return applied.map((a) => a.name)
 }
+
+/** When the order is 2 packages from its tier's limit: one email offering the next tier. */
+export async function notifyNearLimit(db: SupabaseClient, orderId: string) {
+  const { data: o } = await db.from('orders')
+    .select('id, order_number, customer_id, ship_tier, ship_included, ship_near_limit_at, student_first_name, profiles(email)')
+    .eq('id', orderId).single()
+  if (!o?.ship_included || o.ship_near_limit_at) return
+  const { count } = await db.from('ship_packages').select('id', { count: 'exact', head: true }).eq('order_id', orderId).in('status', ['received', 'on_truck', 'delivered'])
+  const n = count ?? 0
+  if (n < o.ship_included - 2 || n > o.ship_included) return
+  // Claim the reminder first so two packages scanned together send one email.
+  const { data: claimed } = await db.from('orders').update({ ship_near_limit_at: new Date().toISOString() }).eq('id', orderId).is('ship_near_limit_at', null).select('id').maybeSingle()
+  const email = (o.profiles as unknown as { email: string } | null)?.email
+  if (!claimed || !email) return
+  const { data: extra } = await db.from('fee_rules').select('amount_cents, campus_id').eq('code', 'ship_ahead_extra').eq('active', true).limit(1).maybeSingle()
+  const student = o.student_first_name || 'Your student'
+  await sendEmail(db, {
+    customerId: o.customer_id, orderId, template: 'ship_ahead_near_limit', to: email,
+    subject: `${student} has ${n} of ${o.ship_included} Ship Ahead packages`,
+    body: `${student} has ${n} of the ${o.ship_included} packages in your tier.${extra ? ` Each package after that is ${priceText(extra.amount_cents)}.` : ''}\n\nExpecting more? You can move up a tier on your order page: ${siteUrl}/app/orders/${orderId}`,
+  })
+}
+
+/**
+ * Everything that follows a package being tied to its order (received with a code, matched by the
+ * office, or matched by a tracking number the family entered): the order moves to received, the
+ * family hears about it, and fees are added. Returns the fees added.
+ */
+export async function afterPackageMatched(db: SupabaseClient, orderId: string, packageId: string, pkg: { weight_lbs: number | null; size_class: string | null }) {
+  await db.from('orders').update({ status: 'received', updated_at: new Date().toISOString() }).eq('id', orderId).in('status', ['confirmed', 'scheduled'])
+  await notifyPackageReceived(db, orderId, pkg)
+  const fees = await applyPackageFees(db, packageId)
+  await notifyNearLimit(db, orderId)
+  return fees
+}

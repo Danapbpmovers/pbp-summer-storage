@@ -12,6 +12,8 @@ import ShipAddressCard from '@/components/ShipAddressCard'
 import { carrierLabel, shipAheadAddress } from '@/lib/shipahead'
 import ShipTierPanel from '@/components/ShipTierPanel'
 import RetailerGuide from '@/components/RetailerGuide'
+import ShipTrackingPanel from '@/components/ShipTrackingPanel'
+import { trackingEnabled } from '@/lib/tracking'
 import { shipTiers, tierShortName } from '@/lib/pricing'
 
 export default async function OrderPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ paid?: string; pending?: string; cancelled?: string; requested?: string; added?: string; upgraded?: string }> }) {
@@ -20,7 +22,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   if (!o) notFound()
   const campus = o.campuses as { slug: string; name: string; short_name: string }
   const shipAhead = o.service === 'ship_ahead'
-  const [{ data: items }, { data: charges }, { data: appts }, { data: claims }, data, { data: packages }] = await Promise.all([
+  const [{ data: items }, { data: charges }, { data: appts }, { data: claims }, data, { data: packages }, { data: expected }] = await Promise.all([
     sb!.from('order_items').select('*').eq('order_id', id).order('created_at'),
     sb!.from('charges').select('*').eq('order_id', id).order('created_at'),
     sb!.from('appointments').select('*, locations(name)').eq('order_id', id).order('created_at'),
@@ -28,6 +30,9 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
     getCampusData(campus.slug),
     shipAhead
       ? sb!.from('ship_packages').select('id, status, tracking, carrier, size_class, weight_lbs, photos, note, received_at').eq('order_id', id).neq('status', 'expected').order('received_at', { ascending: false })
+      : Promise.resolve({ data: [] as never[] }),
+    shipAhead
+      ? sb!.from('ship_packages').select('id, tracking, carrier, retailer, description, carrier_status, carrier_eta, carrier_delivered_at').eq('order_id', id).eq('status', 'expected').order('created_at')
       : Promise.resolve({ data: [] as never[] }),
   ])
   const photoUrls = await signPhotos(sb!, 'intake-photos', [...(items ?? []).flatMap((it) => it.photos ?? []), ...(packages ?? []).flatMap((pk) => pk.photos ?? [])])
@@ -116,6 +121,8 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
                   </table>
                 </div>
               )}
+              <ShipTrackingPanel orderId={id} expected={expected ?? []} tracked={trackingEnabled()}
+                canEdit={['pending_payment', 'confirmed', 'scheduled', 'received', 'in_storage', 'out_for_delivery'].includes(o.status)} />
             </>
           ) : (<>
           <div className="flex items-center justify-between">

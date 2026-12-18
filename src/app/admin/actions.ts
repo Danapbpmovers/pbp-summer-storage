@@ -8,7 +8,7 @@ import { sendEmail } from '@/lib/notify'
 import { money } from '@/lib/format'
 import { receive } from '@/lib/intake'
 import { normalizeShipCode } from '@/lib/shipahead'
-import { applyPackageFees, notifyPackageReceived } from '@/lib/packages'
+import { afterPackageMatched } from '@/lib/packages'
 
 async function staff(manager = false) {
   const [sb, session] = await Promise.all([serverClient(), getSession()])
@@ -187,9 +187,7 @@ export async function matchPackage(fd: FormData) {
   await audit(session.userId, 'package_match', 'ship_packages', id, { code })
   const db = adminClient()
   if (db) {
-    await db.from('orders').update({ status: 'received', updated_at: new Date().toISOString() }).eq('id', order.id).in('status', ['confirmed', 'scheduled'])
-    await notifyPackageReceived(db, order.id, pkg)
-    await applyPackageFees(db, id)
+    await afterPackageMatched(db, order.id, id, pkg)
   }
   revalidatePath('/admin/packages')
 }

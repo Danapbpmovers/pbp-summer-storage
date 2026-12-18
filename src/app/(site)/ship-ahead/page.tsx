@@ -39,7 +39,7 @@ export default async function ShipAhead() {
           <ol>
             <li><strong>Book Ship Ahead.</strong> You get a Ship Ahead code, like <code>SA-48213</code>, for your student.</li>
             <li><strong>Order online and ship to our warehouse.</strong> Use the address below for every Amazon, Target, Walmart or IKEA order, with the code in the name. Save it once as an address and pick it at checkout.</li>
-            <li><strong>We text you as packages arrive.</strong> Each package shows in your account with a photo, the day we receive it.</li>
+            <li><strong>We text you as packages arrive.</strong> Each package shows in your account with a photo, the day we receive it. Paste tracking numbers from your order emails into your account, and you’ll see what’s still on the way.</li>
             <li><strong>Request delivery</strong> in your account. We bring everything curbside outside your residence hall at a time you choose. We don’t carry packages into rooms.</li>
           </ol>
           <h2>Addressing rules</h2>

@@ -1,3 +1,4 @@
+import { carrierStatusText } from '@/lib/shipahead'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { serverClient } from '@/lib/supabase/server'
@@ -38,7 +39,7 @@ export default async function AdminOrder({ params }: { params: Promise<{ id: str
         <div className="space-y-6">
           {o.service === 'ship_ahead' && (
             <section className="panel">
-              <h2 className="h3">Packages received ({(packages ?? []).filter((p) => p.status !== 'expected').length}{items?.length ? ` of ${items.length} booked` : ''})</h2>
+              <h2 className="h3">Packages received ({(packages ?? []).filter((p) => !['expected', 'returned'].includes(p.status)).length}{o.ship_included != null ? ` of ${o.ship_included} included` : ''})</h2>
               <div className="mt-3 overflow-x-auto">
                 <table className="tbl">
                   <thead><tr><th>Received</th><th>Package</th><th>Shelf</th><th>Status</th></tr></thead>
@@ -47,7 +48,9 @@ export default async function AdminOrder({ params }: { params: Promise<{ id: str
                       <tr key={p.id}>
                         <td className="whitespace-nowrap">{p.received_at ? shortDay(p.received_at) : '—'}</td>
                         <td><span className="capitalize">{p.size_class ?? '—'}</span>{p.weight_lbs ? `, ${p.weight_lbs} lb` : ''}
+                          {(p.retailer || p.description) && <span className="block text-xs text-stone-600">{[p.retailer, p.description].filter(Boolean).join(' · ')}</span>}
                           {p.tracking && <span className="block font-mono text-xs text-stone-500">{p.tracking}</span>}
+                          {p.status === 'expected' && <span className="block text-xs text-stone-600">Entered by family{p.carrier_status ? ` · ${carrierStatusText(p)}` : ''}</span>}
                           {p.matched_by === 'name' && <span className="block text-xs font-semibold text-red-700">Matched by name</span>}
                           {p.note && <span className="block text-xs italic text-stone-600">{p.note}</span>}
                           {!!p.photos?.length && <span className="mt-1 flex gap-1">{(p.photos as string[]).map((ph) => photoUrls[ph] && <a key={ph} href={photoUrls[ph]} target="_blank" rel="noreferrer"><img src={photoUrls[ph]} alt="Package" className="h-10 w-10 rounded object-cover" /></a>)}</span>}
