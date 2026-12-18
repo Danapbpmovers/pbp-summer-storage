@@ -89,7 +89,7 @@ export default function ShipAheadReceive() {
       })
       const who = r.matched ? `${r.code} · ${r.student}` : `Unmatched · ${p.labelName.trim()}`
       setRecent((x) => [{ id: r.id, who, shelf: r.shelf }, ...x].slice(0, 10))
-      setMsg({ kind: 'ok', text: r.matched ? `Received ✓ ${r.code}${r.shelf ? ` → shelf ${r.shelf}` : ''}${r.count ? ` (${r.count} in)` : ''}` : `Saved to Unmatched${r.shelf ? ` → shelf ${r.shelf}` : ''}. The office will match it.` })
+      setMsg({ kind: 'ok', text: r.matched ? `Received ✓ ${r.code}${r.shelf ? ` → shelf ${r.shelf}` : ''}${r.count ? ` (${r.count} in)` : ''}${r.fees.length ? `. Fee added: ${r.fees.join(', ')}` : ''}` : `Saved to Unmatched${r.shelf ? ` → shelf ${r.shelf}` : ''}. The office will match it.` })
       setP(blank())
       window.scrollTo({ top: 0 })
     } catch (e) { setMsg({ kind: 'err', text: (e as Error).message || 'Failed' }) }

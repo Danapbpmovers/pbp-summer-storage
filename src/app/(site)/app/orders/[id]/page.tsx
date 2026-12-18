@@ -10,8 +10,11 @@ import { ADDABLE_STATUSES } from '@/lib/orders'
 import { ClaimKind } from '@/components/ClaimKind'
 import ShipAddressCard from '@/components/ShipAddressCard'
 import { carrierLabel, shipAheadAddress } from '@/lib/shipahead'
+import ShipTierPanel from '@/components/ShipTierPanel'
+import RetailerGuide from '@/components/RetailerGuide'
+import { shipTiers, tierShortName } from '@/lib/pricing'
 
-export default async function OrderPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ paid?: string; pending?: string; cancelled?: string; requested?: string; added?: string }> }) {
+export default async function OrderPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ paid?: string; pending?: string; cancelled?: string; requested?: string; added?: string; upgraded?: string }> }) {
   const [{ id }, sp, sb] = await Promise.all([params, searchParams, serverClient()])
   const { data: o } = await sb!.from('orders').select('*, campuses(slug, name, short_name)').eq('id', id).maybeSingle()
   if (!o) notFound()
@@ -36,6 +39,12 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   const deadline = data?.calendar.find((c) => c.key === (o.return_method === 'off_campus' ? 'offcampus_request_deadline' : 'delivery_request_deadline'))
   const delivery = appts?.find((a) => a.kind === 'delivery' && a.status !== 'cancelled')
   const dropoff = appts?.find((a) => a.kind !== 'delivery')
+  const tiers = shipAhead ? shipTiers(data?.fees ?? []) : []
+  const tierOf = (t: (typeof tiers)[number]) => ({ code: t.code, name: tierShortName(t.name), included: t.included_qty, amount_cents: t.amount_cents })
+  const currentTier = tiers.find((t) => t.code === o.ship_tier)
+  const shipIncluded: number = o.ship_included ?? items?.length ?? 0
+  const receivedCount = (packages ?? []).filter((pk) => pk.status !== 'returned').length
+  const canChangeTier = ['pending_payment', 'confirmed', 'scheduled', 'received', 'in_storage'].includes(o.status)
   const canRequestDelivery = !delivery && ['confirmed', 'scheduled', 'received', 'in_storage'].includes(o.status)
 
   return (
@@ -49,6 +58,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
         <span className="badge bg-ink-900 px-3 py-1 text-sm text-white">{orderStatusLabel(o.status)}</span>
       </div>
 
+      {sp.upgraded && <p role="status" className="mt-5 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-green-900">Tier updated. Pay the difference below, or we’ll charge your saved payment method within a day.</p>}
       {sp.added && <p role="status" className="mt-5 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-green-900">Items added. Print labels for the new items below.</p>}
       {sp.paid && <p role="status" className="mt-5 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-green-900">Thank you, your payment was received. Bank transfers can take a few days to clear.</p>}
       {sp.pending && <p role="status" className="mt-5 rounded-xl border border-gold-500/40 bg-gold-100 px-4 py-3 text-ink-900">Your booking is saved. We’ll email a payment link shortly.</p>}
@@ -70,13 +80,14 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
           {shipAhead && o.ship_code && (
             <div className="mb-10">
               <ShipAddressCard code={o.ship_code} address={shipAheadAddress(`${o.student_first_name} ${o.student_last_name}`, o.ship_code, campus.short_name)} />
+              <h2 className="h3 mt-6 text-lg">Saving the address at your store</h2>
+              <div className="mt-3"><RetailerGuide /></div>
             </div>
           )}
           {shipAhead ? (
             <>
               <div className="flex items-center justify-between">
-                <h2 id="items" className="h3 text-xl">Packages received ({packages?.length ?? 0}{items?.length ? ` of ${items.length} booked` : ''})</h2>
-                {ADDABLE_STATUSES.includes(o.status) && <Link href={`/app/orders/${id}/add`} className="btn-primary btn-sm">Add packages</Link>}
+                <h2 id="items" className="h3 text-xl">Packages received ({receivedCount}{shipIncluded ? ` of ${shipIncluded} included` : ''})</h2>
               </div>
               {!packages?.length ? (
                 <p className="mt-3 text-stone-600">No packages yet. Each one shows here, with a photo, the day it arrives.</p>
@@ -164,7 +175,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
             <PayButtons key={c.id} chargeId={c.id} description={c.description} amountCents={c.amount_cents} method={c.payment_method ?? 'ach'} cardFeeCents={c.card_fee_cents ?? 0} />
           ))}
 
-          {(canClaim || !!claims?.length) && (
+          {!shipAhead && (canClaim || !!claims?.length) && (
             <div id="claims">
               <h2 className="h3 mt-10 text-xl">Damage or loss</h2>
               {!!claims?.length && (
@@ -193,6 +204,11 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
         </section>
 
         <aside className="space-y-5">
+          {shipAhead && (
+            <ShipTierPanel orderId={id} received={receivedCount} canChange={canChangeTier}
+              current={currentTier ? tierOf(currentTier) : { code: '', name: 'Packages', included: shipIncluded, amount_cents: 0 }}
+              upgrades={currentTier ? tiers.filter((t) => t.included_qty > currentTier.included_qty).map(tierOf) : []} />
+          )}
           <div className="panel">
             <h2 className="h3">Drop-off</h2>
             {dropoff ? (
@@ -211,7 +227,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
             )}
           </div>
           <div className="panel text-sm text-stone-600">
-            <p>Coverage: ${(o.declared_value_cents / 100).toLocaleString()} declared value</p>
+            <p>{shipAhead ? 'No damage coverage on Ship Ahead packages.' : `Coverage: $${(o.declared_value_cents / 100).toLocaleString()} declared value`}</p>
             {o.proxy_name && <p className="mt-1">Proxy: {o.proxy_name} {o.proxy_phone}</p>}
             {o.early_withdrawal && <p className="mt-1">Marked for early withdrawal</p>}
           </div>

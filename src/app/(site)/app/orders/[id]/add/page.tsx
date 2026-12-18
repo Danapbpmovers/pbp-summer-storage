@@ -4,6 +4,7 @@ import { orderAccess } from '@/lib/access'
 import { getCampusData } from '@/lib/campus'
 import { ADDABLE_STATUSES } from '@/lib/orders'
 import { serverClient } from '@/lib/supabase/server'
+import { redirect } from 'next/navigation'
 import AddItemsForm from './AddItemsForm'
 
 export default async function AddItems({ params }: { params: Promise<{ id: string }> }) {
@@ -12,6 +13,7 @@ export default async function AddItems({ params }: { params: Promise<{ id: strin
   if (!access) notFound()
   const sb = (await serverClient())!
   const { data: o } = await sb.from('orders').select('id, order_number, service, status, student_first_name, campuses(slug, name)').eq('id', id).single()
+  if (o?.service === 'ship_ahead') redirect(`/app/orders/${id}`)
   const campus = o!.campuses as unknown as { slug: string; name: string }
   const data = await getCampusData(campus.slug)
   const back = <Link href={`/app/orders/${id}`} className="text-sm font-semibold text-pbp-700">← Back to order #{o!.order_number}</Link>

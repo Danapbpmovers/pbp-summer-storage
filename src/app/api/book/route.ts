@@ -4,7 +4,7 @@ import { payments, siteUrl } from '@/config/site'
 import { getCampusData } from '@/lib/campus'
 import { money } from '@/lib/format'
 import { sendEmail } from '@/lib/notify'
-import { applyPaymentMethod, quote, type Promo } from '@/lib/pricing'
+import { applyPaymentMethod, quote, shipTiers, tierShortName, type Promo } from '@/lib/pricing'
 import { checkoutFlow, checkoutMethods, stripe } from '@/lib/stripe'
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from '@/lib/supabase/env'
 import { adminClient, getSession } from '@/lib/supabase/server'
@@ -27,11 +27,13 @@ export async function POST(req: Request) {
   if (!s.terms) return bad('Please accept the terms.')
   if (s.service !== 'storage' && s.service !== 'ship_ahead') return bad('Choose a service.')
   const method = s.pay_method === 'card' ? 'card' : 'ach'
-  const anyItems = s.service === 'storage' ? Object.values(s.items ?? {}).some((n) => Number(n) > 0) : Number(s.ship_ahead_count) > 0
-  if (!anyItems) return bad(s.service === 'storage' ? 'Add at least one item.' : 'Enter how many items you’ll ship.')
+  if (s.service === 'storage' && !Object.values(s.items ?? {}).some((n) => Number(n) > 0)) return bad('Add at least one item.')
+  if (s.service === 'ship_ahead' && !s.no_liability) return bad('Please confirm you understand we aren’t liable for damage to Ship Ahead packages.')
 
   const data = await getCampusData(str(s.campus, 80))
   if (!data || !data.campus.bookable || data.campus.id.startsWith('seed-')) return bad('That school isn’t open for booking.')
+  const tier = s.service === 'ship_ahead' ? shipTiers(data.fees).find((t) => t.code === s.ship_tier) : null
+  if (s.service === 'ship_ahead' && !tier) return bad('Choose a Ship Ahead tier.')
 
   // ---------------------------------------------------------------- account
   const session = await getSession()
@@ -79,13 +81,13 @@ export async function POST(req: Request) {
   }
   const items = s.items ?? {}
   const q = quote(data, {
-    service: s.service, items, ship_ahead_count: Number(s.ship_ahead_count) || 0, ship_ahead_oversize: Number(s.ship_ahead_oversize) || 0,
+    service: s.service, items, ship_tier: tier?.code, ship_ahead_count: 0, ship_ahead_oversize: 0,
     declared_value_cents: Number(s.declared_value_cents) || 0,
     dropoff_method: s.service !== 'storage' ? 'undecided' : s.dropoff_method,
     dropoff_date: s.dropoff_date || null, return_method: s.return_method,
   }, promo)
   const pay = applyPaymentMethod(q, method, payments)
-  if (q.item_count === 0 || pay.total_cents <= 0) return bad(s.service === 'storage' ? 'Add at least one item.' : 'Enter how many items you’ll ship.')
+  if (q.item_count === 0 || pay.total_cents <= 0) return bad(s.service === 'storage' ? 'Add at least one item.' : 'Choose a Ship Ahead tier.')
 
   // ---------------------------------------------------------------- capacity
   let slotId: string | null = null
@@ -109,6 +111,9 @@ export async function POST(req: Request) {
     student_first_name: str(s.student.first_name), student_last_name: str(s.student.last_name),
     student_email: s.student.email.toLowerCase(), student_phone: str(s.student.phone, 30), student_school_id: str(s.student.student_id, 40),
     declared_value_cents: q.coverage.declared_cents,
+    ship_tier: tier?.code ?? null,
+    ship_included: tier?.included_qty ?? null,
+    liability_waiver_at: s.service === 'ship_ahead' ? new Date().toISOString() : null,
     dropoff_method: s.service !== 'storage' ? 'undecided' : s.dropoff_method,
     dropoff_address: str(s.dropoff_address),
     return_method: ['on_campus', 'off_campus', 'ship', 'extended'].includes(s.return_method) ? s.return_method : 'undecided',
@@ -126,7 +131,7 @@ export async function POST(req: Request) {
   // One row per physical item, each with its own QR label code.
   const rows: object[] = []
   for (const l of q.lines) {
-    if (l.kind !== 'item' && l.kind !== 'ship_ahead') continue
+    if (l.kind !== 'item') continue // Ship Ahead packages are recorded as they arrive, not booked as items
     const cat = data.catalog.find((c) => c.id === l.ref)
     for (let i = 0; i < l.qty; i++) rows.push({ order_id: order.id, catalog_item_id: cat?.id ?? null, name: l.label, category: cat?.category ?? 'ship_ahead', unit_price_cents: l.unit_cents, label_code: newLabelCode() })
   }
@@ -177,7 +182,7 @@ export async function POST(req: Request) {
       price_data: {
         currency: 'usd',
         unit_amount: pay.total_cents,
-        product_data: { name: `${data.campus.short_name} ${s.service === 'storage' ? 'summer storage' : 'Ship Ahead'} – order #${order.order_number}`, description: `${q.item_count} item(s)${method === 'card' ? ' · card' : ' · ACH discount applied'}` },
+        product_data: { name: `${data.campus.short_name} ${s.service === 'storage' ? 'summer storage' : 'Ship Ahead'} – order #${order.order_number}`, description: `${tier ? `${tierShortName(tier.name)}, up to ${tier.included_qty} packages` : `${q.item_count} item(s)`}${method === 'card' ? ' · card' : ' · ACH discount applied'}` },
       },
     }],
     payment_intent_data: { setup_future_usage: 'off_session', metadata: { order_id: order.id, charge_id: charge?.id ?? '' } },

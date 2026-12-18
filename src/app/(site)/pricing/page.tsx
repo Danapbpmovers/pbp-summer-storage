@@ -92,7 +92,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
             <table className="tbl">
               <thead><tr><th>Fee</th><th className="text-right">Price</th><th className="text-right">With ACH</th></tr></thead>
               <tbody>
-                {d.fees.map((f) => (
+                {d.fees.filter((f) => !f.code.startsWith('ship_ahead')).map((f) => (
                   <tr key={f.code}><td>{f.name}{f.note && <span className="block text-xs text-stone-500">{f.note}</span>}</td><td className="whitespace-nowrap text-right font-semibold">{money(cardPrice(f.amount_cents))}{unitLabel[f.unit]}</td><td className="whitespace-nowrap text-right font-semibold text-ok">{money(f.amount_cents)}</td></tr>
                 ))}
               </tbody>
@@ -102,12 +102,21 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
             <div className="card">
               <h3 className="h3">Coverage</h3>
               <ul className="mt-3 space-y-2 text-stone-700">
-                <li>${d.insurance.included_cents / 100} of declared value is included with every order.</li>
+                <li>${d.insurance.included_cents / 100} of declared value is included with every storage order. Ship Ahead packages have no coverage.</li>
                 <li>Add more at {priceText(d.insurance.addon_cents_per_100)} per $100.</li>
                 {d.insurance.max_per_box_cents && <li>Up to ${d.insurance.max_per_box_cents / 100} per box and ${(d.insurance.max_per_order_cents ?? 0) / 100} per order.</li>}
                 <li>Report damage within {d.insurance.claim_window_days} days of delivery.</li>
               </ul>
             </div>
+            {d.fees.some((f) => f.code.startsWith('ship_ahead_tier_')) && (
+              <div className="card">
+                <h3 className="h3">Ship Ahead</h3>
+                <ul className="mt-3 space-y-2 text-stone-700">
+                  {d.fees.filter((f) => f.code.startsWith('ship_ahead_tier_')).map((f) => <li key={f.code}>{f.name}: {priceText(f.amount_cents)}</li>)}
+                </ul>
+                <Link href="/ship-ahead" className="mt-3 inline-block font-semibold text-pbp-700 underline">Ship Ahead details and package fees</Link>
+              </div>
+            )}
             <div className="card">
               <h3 className="h3">Paying</h3>
               <ul className="mt-3 space-y-2 text-stone-700">

@@ -66,6 +66,7 @@ create table public.fee_rules (
   amount_cents int not null check (amount_cents >= 0),
   unit text not null default 'flat' check (unit in ('flat', 'per_item', 'per_lb')),
   note text,
+  included_qty int check (included_qty is null or included_qty > 0),   -- Ship Ahead tiers: packages included
   active boolean not null default true,
   sort int not null default 0,
   unique (campus_id, code)

@@ -2,6 +2,8 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { priceText } from '@/config/site'
 import { shipAheadAddress } from '@/lib/shipahead'
+import { SHIP_AHEAD_FEES, shipTiers, tierShortName } from '@/lib/pricing'
+import RetailerGuide from '@/components/RetailerGuide'
 import { defaultCampusSlug, getCampusData } from '@/lib/campus'
 import { CtaBand, PageHero, campusDates } from '@/components/ui'
 
@@ -15,13 +17,20 @@ export const metadata: Metadata = {
 export default async function ShipAhead() {
   const d = (await getCampusData(defaultCampusSlug))!
   const dates = campusDates(d)
-  const fee = d.fees.find((f) => f.code === 'ship_ahead')
-  const over = d.fees.find((f) => f.code === 'ship_ahead_oversize')
+  const tiers = shipTiers(d.fees)
+  const fee = (code: string) => d.fees.find((f) => f.code === code)
+  const late = fee('ship_ahead_late')
+  const feeText: Record<string, string> = {
+    ship_ahead_extra: 'each package over your tier',
+    ship_ahead_oversize: 'each package over 50 lb or longer than 36 in',
+    ship_ahead_late: `each package that arrives after ${dates.shipAheadArrival}`,
+    ship_ahead_after_delivery: 'each package that arrives after your delivery',
+  }
   const example = shipAheadAddress('Jamie Smith', 'SA-48213', d.campus.short_name)
   return (
     <>
       <PageHero eyebrow="Ship Ahead" title="Arrive in Boston to everything already waiting"
-        intro={`Ship online orders and your own boxes to our warehouse before you arrive. We receive them, store them for up to a month and deliver when you get to campus${fee ? `, for ${priceText(fee.amount_cents)} per item` : ''}.`}>
+        intro={`Ship online orders and your own boxes to our warehouse before you arrive. We receive them, store them for up to a month and deliver when you get to campus${tiers.length ? `, from ${priceText(tiers[0].amount_cents)} for up to ${tiers[0].included_qty} packages` : ''}.`}>
         <Link href={`/book?campus=${d.campus.slug}&service=ship_ahead`} className="btn-primary">Start a Ship Ahead order</Link>
       </PageHero>
       <section className="wrap grid gap-10 py-14 lg:grid-cols-[1.4fr_1fr]">
@@ -31,7 +40,7 @@ export default async function ShipAhead() {
             <li><strong>Book Ship Ahead.</strong> You get a Ship Ahead code, like <code>SA-48213</code>, for your student.</li>
             <li><strong>Order online and ship to our warehouse.</strong> Use the address below for every Amazon, Target, Walmart or IKEA order, with the code in the name. Save it once as an address and pick it at checkout.</li>
             <li><strong>We text you as packages arrive.</strong> Each package shows in your account with a photo, the day we receive it.</li>
-            <li><strong>Request delivery</strong> in your account. We’ll confirm the date, time and where to pick up when you arrive.</li>
+            <li><strong>Request delivery</strong> in your account. We bring everything curbside outside your residence hall at a time you choose. We don’t carry packages into rooms.</li>
           </ol>
           <h2>Addressing rules</h2>
           <ul>
@@ -42,12 +51,20 @@ export default async function ShipAhead() {
             <li>A package without a code waits while we try to match it by name, and may be returned to the sender.</li>
           </ul>
           <h2>Deadline</h2>
-          <p>For the fall semester, items must reach the warehouse <strong>by {dates.shipAheadArrival}</strong> for delivery during move-in. At other times of year, they must arrive 7 days before your requested delivery date.</p>
+          <p>For the fall semester, items must reach the warehouse <strong>by {dates.shipAheadArrival}</strong> for delivery during move-in. Later packages are still accepted and delivered{late ? <>, with a {priceText(late.amount_cents)} late fee per package</> : null}.</p>
           <h2>Pricing</h2>
+          <p>Pick a tier by how many packages you expect. Each tier includes receiving, a text and photo for every package, storage until move-in and curbside delivery.</p>
           <ul>
-            {fee && <li>{priceText(fee.amount_cents)} per item. That includes receiving, up to one month of storage and weekday curbside delivery.</li>}
-            {over && <li>{priceText(over.amount_cents)} extra per item over 50 lb or larger than 20×20×20 in.</li>}
+            {tiers.map((t) => <li key={t.code}><strong>{tierShortName(t.name)}:</strong> up to {t.included_qty} packages, {priceText(t.amount_cents)}</li>)}
           </ul>
+          <p>You can move up a tier from your account at any time before delivery, for the difference. Fees per package, charged to your saved payment method:</p>
+          <ul>
+            {SHIP_AHEAD_FEES.map((c) => fee(c)).filter((f) => !!f).map((f) => <li key={f!.code}>{priceText(f!.amount_cents)} for {feeText[f!.code]}</li>)}
+          </ul>
+          <h2>Damage and loss</h2>
+          <p>Ship Ahead has no damage coverage. We photograph every package as it arrives and hand it over unopened, so check the retailer’s or carrier’s own protection for anything valuable. See the <Link href="/terms#ship-ahead">Ship Ahead terms</Link>.</p>
+          <h2>Saving the address at your store</h2>
+          <RetailerGuide />
         </div>
         <aside className="lg:pt-10">
           <div className="card bg-sand-50">

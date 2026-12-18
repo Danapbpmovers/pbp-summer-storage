@@ -1,7 +1,7 @@
 'use server'
 import { getSession, isStaffRole, serverClient, adminClient } from '@/lib/supabase/server'
 import { carrierFor, findShipCode, normalizeShipCode, normalizeTracking, SIZE_CLASSES } from '@/lib/shipahead'
-import { notifyPackageReceived } from '@/lib/packages'
+import { applyPackageFees, notifyPackageReceived } from '@/lib/packages'
 
 // Ship Ahead receiving at the warehouse: one package at a time.
 
@@ -146,11 +146,13 @@ export async function receivePackage(input: ReceiveInput) {
 async function finish(order: { id: string; ship_code: string; student_first_name: string; student_last_name: string; status: string } | null, row: { shelf: string | null; weight_lbs: number | null; size_class: string }, id: string) {
   const db = adminClient()
   if (!order) return { id, matched: false as const, shelf: row.shelf }
+  let fees: string[] = []
   if (db) {
     // The first package moves the order along.
     await db.from('orders').update({ status: 'received', updated_at: new Date().toISOString() }).eq('id', order.id).in('status', ['confirmed', 'scheduled'])
     await notifyPackageReceived(db, order.id, row)
+    fees = await applyPackageFees(db, id)
   }
   const { count } = db ? await db.from('ship_packages').select('id', { count: 'exact', head: true }).eq('order_id', order.id).neq('status', 'expected') : { count: null }
-  return { id, matched: true as const, code: order.ship_code, student: `${order.student_first_name} ${order.student_last_name}`.trim(), shelf: row.shelf, count: count ?? null }
+  return { id, matched: true as const, code: order.ship_code, student: `${order.student_first_name} ${order.student_last_name}`.trim(), shelf: row.shelf, count: count ?? null, fees }
 }

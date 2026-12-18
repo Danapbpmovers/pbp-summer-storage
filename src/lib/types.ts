@@ -45,6 +45,8 @@ export interface FeeRule {
   amount_cents: number
   unit: 'flat' | 'per_item' | 'per_lb'
   note?: string | null
+  /** Ship Ahead tiers: packages included. */
+  included_qty?: number | null
 }
 
 export interface InsurancePlan {

@@ -3,11 +3,12 @@ import { revalidatePath } from 'next/cache'
 import { payments } from '@/config/site'
 import { getSession, isManagerRole, isStaffRole, serverClient, adminClient } from '@/lib/supabase/server'
 import { stripe } from '@/lib/stripe'
+import { chargeSavedMethod } from '@/lib/billing'
 import { sendEmail } from '@/lib/notify'
 import { money } from '@/lib/format'
 import { receive } from '@/lib/intake'
 import { normalizeShipCode } from '@/lib/shipahead'
-import { notifyPackageReceived } from '@/lib/packages'
+import { applyPackageFees, notifyPackageReceived } from '@/lib/packages'
 
 async function staff(manager = false) {
   const [sb, session] = await Promise.all([serverClient(), getSession()])
@@ -84,26 +85,8 @@ export async function addCharge(fd: FormData) {
   const { data: charge } = await db.from('charges').insert({ order_id: orderId, customer_id: order.customer_id, description, amount_cents: actual, fee_code: String(fd.get('fee_code') || '') || null, status: 'open', payment_method: 'ach', created_by: session.userId }).select('id').single()
   await audit(session.userId, 'charge_add', 'charges', charge!.id, { orderId, actual, description })
 
-  const { data: prof } = await db.from('profiles').select('email, stripe_customer_id').eq('id', order.customer_id).single()
-  if (fd.get('charge_now') === 'on' && stripe && prof?.stripe_customer_id) {
-    // Use the most recent saved payment method; apply dual pricing for cards.
-    const pms = await stripe.paymentMethods.list({ customer: prof.stripe_customer_id, limit: 1 })
-    const pm = pms.data[0]
-    if (pm) {
-      const isCard = pm.type === 'card'
-      const amount = isCard ? Math.round(actual * (1 + payments.cardFeePercent / 100)) : actual
-      await db.from('charges').update({ amount_cents: amount, card_fee_cents: amount - actual, payment_method: isCard ? 'card' : 'ach', status: 'processing' }).eq('id', charge!.id)
-      try {
-        const pi = await stripe.paymentIntents.create({
-          amount, currency: 'usd', customer: prof.stripe_customer_id, payment_method: pm.id, off_session: true, confirm: true,
-          description: `Order #${order.order_number}: ${description}`, metadata: { order_id: orderId, charge_id: charge!.id, source: 'staff' },
-        }, { idempotencyKey: `staff-charge-${charge!.id}` })
-        await db.from('charges').update({ stripe_payment_intent_id: pi.id }).eq('id', charge!.id)
-      } catch {
-        await db.from('charges').update({ status: 'failed' }).eq('id', charge!.id)
-      }
-    }
-  }
+  const { data: prof } = await db.from('profiles').select('email').eq('id', order.customer_id).single()
+  if (fd.get('charge_now') === 'on') await chargeSavedMethod(db, charge!.id, 'staff')
   if (prof?.email) await sendEmail(db, { customerId: order.customer_id, orderId, template: 'charge_added', to: prof.email, subject: `Order #${order.order_number}: ${description}`, body: `A charge was added to your order: ${description}, ${money(Math.round(actual * (1 + payments.cardFeePercent / 100)))} (${money(actual)} with the ACH discount when you pay by bank).\n\nSee details and pay in your account.` })
   revalidatePath(`/admin/orders/${orderId}`)
 }
@@ -206,6 +189,7 @@ export async function matchPackage(fd: FormData) {
   if (db) {
     await db.from('orders').update({ status: 'received', updated_at: new Date().toISOString() }).eq('id', order.id).in('status', ['confirmed', 'scheduled'])
     await notifyPackageReceived(db, order.id, pkg)
+    await applyPackageFees(db, id)
   }
   revalidatePath('/admin/packages')
 }

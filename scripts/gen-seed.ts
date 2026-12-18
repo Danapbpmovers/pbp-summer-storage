@@ -29,8 +29,8 @@ out.push('insert into public.locations (campus_id, type, name, address, sort) va
 out.push(buSeed.locations.map((l, i) => `  (${bu}, ${q(l.type)}, ${q(l.name)}, ${q(l.address)}, ${i})`).join(',\n') + ';')
 out.push('end if; end $$;', '')
 
-out.push('insert into public.fee_rules (campus_id, code, name, amount_cents, unit, note, sort) values')
-out.push(buSeed.fees.map((f, i) => `  (${bu}, ${q(f.code)}, ${q(f.name)}, ${f.amount_cents}, ${q(f.unit)}, ${q(f.note)}, ${i})`).join(',\n'))
+out.push('insert into public.fee_rules (campus_id, code, name, amount_cents, unit, note, included_qty, sort) values')
+out.push(buSeed.fees.map((f, i) => `  (${bu}, ${q(f.code)}, ${q(f.name)}, ${f.amount_cents}, ${q(f.unit)}, ${q(f.note)}, ${q(f.included_qty)}, ${i})`).join(',\n'))
 out.push('on conflict (campus_id, code) do nothing;', '')
 
 const ins = buSeed.insurance

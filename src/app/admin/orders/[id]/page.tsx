@@ -32,7 +32,7 @@ export default async function AdminOrder({ params }: { params: Promise<{ id: str
         <span className="badge bg-ink-900 px-3 py-1 text-sm text-white">{orderStatusLabel(o.status)}</span>
       </div>
       {!!claimCount && <p className="mt-2"><Link href="/admin/claims?status=all" className="badge bg-red-100 text-red-800">{claimCount} claim{claimCount > 1 ? 's' : ''} on this order</Link></p>}
-      <p className="mt-1 text-stone-600">{(o.campuses as { name: string }).name} · {o.service === 'storage' ? 'Summer storage' : 'Ship Ahead'}{o.ship_code ? <> · code <span className="font-mono font-semibold text-ink-900">{o.ship_code}</span></> : null} · booked by {o.booked_by} · account {acct.email} {acct.phone}</p>
+      <p className="mt-1 text-stone-600">{(o.campuses as { name: string }).name} · {o.service === 'storage' ? 'Summer storage' : 'Ship Ahead'}{o.ship_code ? <> · code <span className="font-mono font-semibold text-ink-900">{o.ship_code}</span></> : null}{o.service === 'ship_ahead' ? <> · {o.ship_tier ? o.ship_tier.replace('ship_ahead_tier_', 'tier ') : 'no tier'}, {o.ship_included ?? 0} included{o.liability_waiver_at ? ' · no-liability accepted' : ''}</> : null} · booked by {o.booked_by} · account {acct.email} {acct.phone}</p>
 
       <div className="mt-8 grid gap-6 lg:grid-cols-[1.6fr_1fr]">
         <div className="space-y-6">
