@@ -126,7 +126,10 @@ export async function notifyNearLimit(db: SupabaseClient, orderId: string) {
 export async function afterPackageMatched(db: SupabaseClient, orderId: string, packageId: string, pkg: { weight_lbs: number | null; size_class: string | null }) {
   await db.from('orders').update({ status: 'received', updated_at: new Date().toISOString() }).eq('id', orderId).in('status', ['confirmed', 'scheduled'])
   await notifyPackageReceived(db, orderId, pkg)
+  // Fees first: they look at whether the order was already delivered.
   const fees = await applyPackageFees(db, packageId)
   await notifyNearLimit(db, orderId)
+  // A package that arrives after delivery reopens the order, so the family can book another window.
+  await db.from('orders').update({ status: 'received', updated_at: new Date().toISOString() }).eq('id', orderId).eq('service', 'ship_ahead').eq('status', 'completed')
   return fees
 }

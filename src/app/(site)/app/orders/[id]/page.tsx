@@ -13,6 +13,8 @@ import { carrierLabel, shipAheadAddress } from '@/lib/shipahead'
 import ShipTierPanel from '@/components/ShipTierPanel'
 import RetailerGuide from '@/components/RetailerGuide'
 import ShipTrackingPanel from '@/components/ShipTrackingPanel'
+import ShipDeliveryPanel from '@/components/ShipDeliveryPanel'
+import { todayIso } from '@/lib/format'
 import { trackingEnabled } from '@/lib/tracking'
 import { shipTiers, tierShortName } from '@/lib/pricing'
 
@@ -35,6 +37,15 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
       ? sb!.from('ship_packages').select('id, tracking, carrier, retailer, description, carrier_status, carrier_eta, carrier_delivered_at').eq('order_id', id).eq('status', 'expected').order('created_at')
       : Promise.resolve({ data: [] as never[] }),
   ])
+  const shipToday = todayIso()
+  const { data: shipWindows } = shipAhead
+    ? await sb!.from('slots').select('id, date, window_label, capacity, booked').eq('campus_id', o.campus_id).eq('service', 'ship_ahead').gt('date', shipToday).order('date').order('window_label')
+    : { data: [] as { id: string; date: string; window_label: string; capacity: number; booked: number }[] }
+  const shipBooked = shipAhead ? appts?.find((a) => a.kind === 'delivery' && ['requested', 'scheduled'].includes(a.status)) : undefined
+  // The last completed delivery, unless a later package reopened the order for another window.
+  const shipDone = shipAhead && !shipBooked && ['completed', 'out_for_delivery'].includes(o.status) ? appts?.filter((a) => a.kind === 'delivery' && a.status === 'completed').at(-1) : undefined
+  const handoverUrl = shipDone?.handover_photo ? (await signPhotos(sb!, 'intake-photos', [shipDone.handover_photo]))[shipDone.handover_photo] ?? null : null
+  const bookingOpens = data?.calendar.find((c) => c.key === 'ship_ahead_delivery_booking')?.starts_on
   const photoUrls = await signPhotos(sb!, 'intake-photos', [...(items ?? []).flatMap((it) => it.photos ?? []), ...(packages ?? []).flatMap((pk) => pk.photos ?? [])])
   const claimWindowDays = data?.insurance.claim_window_days ?? 3
   const deliveredAt = o.delivered_at ? new Date(o.delivered_at) : null
@@ -49,7 +60,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   const currentTier = tiers.find((t) => t.code === o.ship_tier)
   const shipIncluded: number = o.ship_included ?? items?.length ?? 0
   const receivedCount = (packages ?? []).filter((pk) => pk.status !== 'returned').length
-  const canChangeTier = ['pending_payment', 'confirmed', 'scheduled', 'received', 'in_storage'].includes(o.status)
+  const canChangeTier = ['pending_payment', 'confirmed', 'scheduled', 'received', 'in_storage', 'delivery_requested'].includes(o.status)
   const canRequestDelivery = !delivery && ['confirmed', 'scheduled', 'received', 'in_storage'].includes(o.status)
 
   return (
@@ -122,7 +133,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
                 </div>
               )}
               <ShipTrackingPanel orderId={id} expected={expected ?? []} tracked={trackingEnabled()}
-                canEdit={['pending_payment', 'confirmed', 'scheduled', 'received', 'in_storage', 'out_for_delivery'].includes(o.status)} />
+                canEdit={['pending_payment', 'confirmed', 'scheduled', 'received', 'in_storage', 'delivery_requested', 'out_for_delivery'].includes(o.status)} />
             </>
           ) : (<>
           <div className="flex items-center justify-between">
@@ -222,6 +233,15 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
               <p className="mt-2 text-stone-700">{dropoff.kind === 'station_dropoff' ? `Station: ${(dropoff.locations as { name: string } | null)?.name ?? ''}` : `Curbside: ${dropoff.address}`}<br />{dropoff.date ? shortDay(dropoff.date) : ''} {dropoff.window_label}</p>
             ) : <p className="mt-2 text-stone-600">{o.service === 'ship_ahead' ? 'Ship every order to the address on this page, with the Ship Ahead code in the name.' : 'Not scheduled yet. You can also just bring items to any station during move-out week.'}</p>}
           </div>
+          {shipAhead ? (
+            <ShipDeliveryPanel orderId={id} packages={(packages ?? []).filter((pk) => ['received', 'on_truck'].includes(pk.status)).length}
+              windows={(shipWindows ?? []).map((w) => ({ id: w.id, date: w.date, window_label: w.window_label, left: w.capacity - w.booked }))}
+              booked={shipBooked ? { slot_id: shipBooked.slot_id, date: shipBooked.date, window_label: shipBooked.window_label, hall: shipBooked.hall, contact_name: shipBooked.contact_name, contact_phone: shipBooked.contact_phone, contact_sms_ok: shipBooked.contact_sms_ok } : null}
+              done={shipDone?.delivered_at ? { at: shipDone.delivered_at, count: shipDone.package_count, hall: shipDone.hall, photoUrl: handoverUrl } : null}
+              opensOn={bookingOpens && shipToday < bookingOpens ? bookingOpens : null}
+              canEdit={['confirmed', 'scheduled', 'received', 'in_storage', 'delivery_requested'].includes(o.status)}
+              defaults={{ name: o.student_first_name ? `${o.student_first_name} ${o.student_last_name ?? ''}`.trim() : '', phone: o.student_phone ?? '' }} />
+          ) : (
           <div className="panel">
             <h2 className="h3">Fall return</h2>
             {delivery ? (
@@ -233,6 +253,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
               </>
             )}
           </div>
+          )}
           <div className="panel text-sm text-stone-600">
             <p>{shipAhead ? 'No damage coverage on Ship Ahead packages.' : `Coverage: $${(o.declared_value_cents / 100).toLocaleString()} declared value`}</p>
             {o.proxy_name && <p className="mt-1">Proxy: {o.proxy_name} {o.proxy_phone}</p>}

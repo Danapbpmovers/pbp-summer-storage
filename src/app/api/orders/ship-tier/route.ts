@@ -10,7 +10,7 @@ import { adminClient } from '@/lib/supabase/server'
 // on the order page; otherwise the daily job charges it to the saved payment method.
 
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status })
-const UPGRADABLE = ['pending_payment', 'confirmed', 'scheduled', 'received', 'in_storage']
+const UPGRADABLE = ['pending_payment', 'confirmed', 'scheduled', 'received', 'in_storage', 'delivery_requested']
 
 export async function POST(req: Request) {
   const db = adminClient()

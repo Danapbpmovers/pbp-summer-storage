@@ -11,7 +11,7 @@ import { startTracking, statusColumns } from '@/lib/tracking'
 // POST {orderId, remove: packageId} removes one that hasn't arrived.
 
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status })
-const OPEN = ['pending_payment', 'confirmed', 'scheduled', 'received', 'in_storage', 'out_for_delivery']
+const OPEN = ['pending_payment', 'confirmed', 'scheduled', 'received', 'in_storage', 'delivery_requested', 'out_for_delivery']
 const MAX_PER_CALL = 50
 const MAX_EXPECTED = 150
 

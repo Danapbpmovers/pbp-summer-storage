@@ -5,18 +5,20 @@ import { cronAuthorized } from '@/lib/cron'
 import { sendEmail } from '@/lib/notify'
 import { carrierLabel } from '@/lib/shipahead'
 import { adminClient } from '@/lib/supabase/server'
+import { BOOKABLE_ORDER, LIVE_APPT, emailOwner, longDay as deliveryDay, textDelivery, whereText } from '@/lib/delivery'
 import { refreshTracking, startTracking, statusColumns, trackingEnabled } from '@/lib/tracking'
 
 // Daily job (vercel.json → crons) for Ship Ahead tracking:
 // 1. carrier status for tracking numbers families entered (only with EASYPOST_API_KEY set);
 // 2. one email when the carrier says a package was delivered a day ago and we haven't scanned it;
-// 3. one reminder per order two weeks before the arrival deadline.
+// 3. one reminder per order two weeks before the arrival deadline;
+// 4. delivery: the "windows are open" email, a reminder when the hall is missing, and the day-before text.
 
 export const dynamic = 'force-dynamic'
 
 const DAY = 86400_000
 const FINAL = ['delivered', 'return_to_sender', 'failure', 'cancelled', 'error']
-const ACTIVE_ORDERS = ['confirmed', 'scheduled', 'received', 'in_storage']
+const ACTIVE_ORDERS = ['confirmed', 'scheduled', 'received', 'in_storage', 'delivery_requested']
 const localDate = (d: Date, tz: string) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
 const longDay = (ymd: string) => new Date(`${ymd}T12:00:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })
 
@@ -91,6 +93,55 @@ async function deadlineReminders(db: SupabaseClient) {
   return sent
 }
 
+async function deliveryMessages(db: SupabaseClient) {
+  const out = { invites: 0, hallReminders: 0, dayBefore: 0 }
+  const { data: campuses } = await db.from('campuses').select('id, timezone')
+  for (const c of campuses ?? []) {
+    const today = localDate(new Date(), c.timezone)
+    const plus = (n: number) => localDate(new Date(new Date(`${today}T12:00:00Z`).getTime() + n * DAY), 'UTC')
+
+    // Windows open: one email to each order that hasn't booked.
+    const { data: opens } = await db.from('calendar_windows').select('starts_on').eq('campus_id', c.id).eq('key', 'ship_ahead_delivery_booking').maybeSingle()
+    if (opens && today >= opens.starts_on) {
+      const { data: orders } = await db.from('orders').select('id').eq('campus_id', c.id).eq('service', 'ship_ahead').in('status', BOOKABLE_ORDER).is('ship_delivery_invite_at', null).limit(300)
+      for (const o of orders ?? []) {
+        const { data: claimed } = await db.from('orders').update({ ship_delivery_invite_at: new Date().toISOString() }).eq('id', o.id).is('ship_delivery_invite_at', null).select('id').maybeSingle()
+        if (!claimed) continue
+        const { count } = await db.from('appointments').select('id', { count: 'exact', head: true }).eq('order_id', o.id).eq('kind', 'delivery').in('status', LIVE_APPT)
+        if (count) continue
+        await emailOwner(db, o.id, 'ship_ahead_delivery_open', 'Book your Ship Ahead move-in delivery', 'Move-in delivery windows are open. Pick a 2-hour window and tell us who will meet the truck at the curb. Popular times fill up, so book early. You can add the residence hall later, up to 2 days before.')
+        out.invites++
+      }
+    }
+
+    const { data: appts } = await db.from('appointments').select('id, order_id, date, window_label, hall, contact_name, contact_phone, contact_sms_ok, day_before_text_at, hall_reminder_at, slots!inner(campus_id, service), orders(student_first_name)')
+      .eq('kind', 'delivery').in('status', LIVE_APPT).eq('slots.service', 'ship_ahead').eq('slots.campus_id', c.id).gt('date', today).lte('date', plus(3))
+    for (const a of appts ?? []) {
+      const student = (a.orders as unknown as { student_first_name: string } | null)?.student_first_name || 'your student'
+      // Hall still missing 3 days out.
+      if (!a.hall && !a.hall_reminder_at) {
+        await db.from('appointments').update({ hall_reminder_at: new Date().toISOString() }).eq('id', a.id)
+        await emailOwner(db, a.order_id, 'ship_ahead_hall_missing', 'Add the residence hall for delivery', `${student}’s Ship Ahead delivery is ${deliveryDay(a.date!)}, ${a.window_label}, and we don’t have the residence hall yet. Please add it on your order page by 2 days before.`)
+        await textDelivery(db, a, 'ship_ahead_hall_missing', `PackStoreShip: we need ${student}'s residence hall for the ${a.window_label} delivery on ${deliveryDay(a.date!)}. Add it on your order page.`)
+        out.hallReminders++
+      }
+      // The day before.
+      if (a.date === plus(1) && !a.day_before_text_at) {
+        await db.from('appointments').update({ day_before_text_at: new Date().toISOString() }).eq('id', a.id)
+        const { count } = await db.from('ship_packages').select('id', { count: 'exact', head: true }).eq('order_id', a.order_id).in('status', ['received', 'on_truck'])
+        const n = count ?? 0
+        const text = `PackStoreShip delivers ${student}'s ${n} package${n === 1 ? '' : 's'} tomorrow, ${a.window_label}, ${whereText(a.hall)}. We'll text when we're 15 minutes away.`
+        await textDelivery(db, a, 'ship_ahead_day_before', text)
+        await emailOwner(db, a.order_id, 'ship_ahead_day_before', `Delivery tomorrow, ${a.window_label}`, `${text}
+
+${a.contact_name ?? 'The person meeting the truck'} should be at the curb at the start of the window. We wait 15 minutes, then the packages go back to our warehouse and you’d rebook.`)
+        out.dayBefore++
+      }
+    }
+  }
+  return out
+}
+
 export async function GET(req: Request) {
   if (!cronAuthorized(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   const db = adminClient()
@@ -98,7 +149,8 @@ export async function GET(req: Request) {
   const carriers = await refreshCarriers(db)
   const notScanned = await notScannedAlerts(db)
   const reminders = await deadlineReminders(db)
-  const result = { ...carriers, notScanned, reminders }
+  const delivery = await deliveryMessages(db)
+  const result = { ...carriers, notScanned, reminders, ...delivery }
   await db.from('audit_events').insert({ action: 'ship_ahead_daily_tracking', entity: 'ship_packages', detail: result })
   return NextResponse.json(result)
 }

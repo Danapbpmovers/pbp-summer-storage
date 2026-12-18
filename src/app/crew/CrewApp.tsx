@@ -4,29 +4,33 @@ import { money } from '@/lib/format'
 import { browserClient } from '@/lib/supabase/browser'
 import Scanner from './Scanner'
 import ShipAheadReceive from './ShipAheadReceive'
+import ShipAheadDeliver from './ShipAheadDeliver'
 import { shrink } from './shrink'
 import { addUnbookedItem, attachPhoto, logException, lookup, markReceived, type CrewItem } from './actions'
 
 // Phone-first intake screen for move-out stations and the warehouse.
 // Big targets, high contrast, one item at a time.
 
+type Mode = 'items' | 'packages' | 'deliver'
+const MODES: [Mode, string, string][] = [['items', 'Storage items', 'Crew intake'], ['packages', 'Receive packages', 'Ship Ahead receiving'], ['deliver', 'Deliver', 'Ship Ahead delivery']]
+
 export default function CrewApp({ staffName }: { staffName: string }) {
-  const [mode, setMode] = useState<'items' | 'packages'>('items')
-  useEffect(() => { if (localStorage.getItem('crew-mode') === 'packages') setMode('packages') }, [])
-  const choose = (m: 'items' | 'packages') => { setMode(m); localStorage.setItem('crew-mode', m) }
+  const [mode, setMode] = useState<Mode>('items')
+  useEffect(() => { const m = localStorage.getItem('crew-mode'); if (m === 'packages' || m === 'deliver') setMode(m) }, [])
+  const choose = (m: Mode) => { setMode(m); localStorage.setItem('crew-mode', m) }
   return (
     <div className="mx-auto min-h-screen max-w-lg bg-white px-4 pb-28 pt-4 text-[17px] text-black">
       <header className="mb-4 flex items-center justify-between">
-        <p className="text-xl font-black">{mode === 'items' ? 'Crew intake' : 'Ship Ahead receiving'}</p>
+        <p className="text-xl font-black">{MODES.find((m) => m[0] === mode)![2]}</p>
         <span className="text-sm text-stone-600">{staffName}</span>
       </header>
-      <div className="mb-5 grid grid-cols-2 rounded-xl border-2 border-black p-1" role="tablist" aria-label="What you're receiving">
-        {([['items', 'Storage items'], ['packages', 'Ship Ahead packages']] as const).map(([k, label]) => (
+      <div className="mb-5 grid grid-cols-3 rounded-xl border-2 border-black p-1" role="tablist" aria-label="What you're doing">
+        {MODES.map(([k, label]) => (
           <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => choose(k)}
-            className={`min-h-12 rounded-lg font-bold ${mode === k ? 'bg-ink-900 text-white' : ''}`}>{label}</button>
+            className={`min-h-12 rounded-lg px-1 text-[15px] font-bold leading-tight ${mode === k ? 'bg-ink-900 text-white' : ''}`}>{label}</button>
         ))}
       </div>
-      {mode === 'items' ? <ItemIntake /> : <ShipAheadReceive />}
+      {mode === 'items' ? <ItemIntake /> : mode === 'packages' ? <ShipAheadReceive /> : <ShipAheadDeliver />}
     </div>
   )
 }

@@ -41,7 +41,7 @@ export default async function AdminCalendar({ searchParams }: { searchParams: Pr
               {(slots ?? []).map((s) => (
                 <tr key={s.id}>
                   <td className="whitespace-nowrap">{shortDay(s.date)}</td>
-                  <td>{(s.locations as { name: string } | null)?.name ?? 'Curbside'}<span className="block text-xs text-stone-500">{s.window_label}</span></td>
+                  <td>{(s.locations as { name: string } | null)?.name ?? (s.service === 'ship_ahead' ? 'Ship Ahead delivery' : s.kind === 'delivery' ? 'Delivery' : 'Curbside')}<span className="block text-xs text-stone-500">{s.window_label}</span></td>
                   <td className={s.booked >= s.capacity ? 'font-bold text-red-700' : ''}>{s.booked}</td>
                   <td>
                     <form action={saveSlot} className="flex gap-1">

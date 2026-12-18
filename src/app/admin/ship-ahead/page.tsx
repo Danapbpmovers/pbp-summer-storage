@@ -60,7 +60,7 @@ export default async function ShipAheadDashboard({ searchParams }: { searchParam
   return (
     <>
       <h1 className="h2">Ship Ahead</h1>
-      <p className="mt-1 text-stone-600">{all.length} orders · days are Boston time. Receive packages in <Link href="/crew" className="font-semibold text-pbp-700">Crew mode</Link>; match strays in <Link href="/admin/packages" className="font-semibold text-pbp-700">Ship Ahead packages</Link>.</p>
+      <p className="mt-1 text-stone-600">{all.length} orders · days are Boston time. Receive packages in <Link href="/crew" className="font-semibold text-pbp-700">Crew mode</Link>; match strays in <Link href="/admin/packages" className="font-semibold text-pbp-700">Ship Ahead packages</Link>. Move-in trucks: <Link href="/admin/ship-ahead/delivery" className="font-semibold text-pbp-700">delivery lists</Link>.</p>
 
       <dl className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
         {tiles.map(([label, value, href]) => {

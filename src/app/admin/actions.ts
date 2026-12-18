@@ -200,3 +200,11 @@ export async function returnPackage(fd: FormData) {
   await audit(session.userId, 'package_return', 'ship_packages', id, {})
   revalidatePath('/admin/packages')
 }
+
+/** Office assigns a Ship Ahead delivery stop to a truck. */
+export async function setTruck(fd: FormData) {
+  const { sb } = await staff()
+  const truck = String(fd.get('truck') ?? '').trim().slice(0, 20) || null
+  await sb.from('appointments').update({ truck }).eq('id', String(fd.get('appt_id')))
+  revalidatePath('/admin/ship-ahead/delivery')
+}

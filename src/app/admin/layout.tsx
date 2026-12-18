@@ -17,7 +17,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   if (!isStaffRole(session.profile?.role)) redirect('/app')
   return (
     <div className="min-h-screen bg-sand-50">
-      <header className="border-b border-stone-200 bg-white">
+      <header className="no-print border-b border-stone-200 bg-white">
         <div className="wrap flex flex-wrap items-center justify-between gap-3 py-3">
           <Wordmark />
           <nav className="flex flex-wrap gap-1 text-sm" aria-label="Staff">
