@@ -66,7 +66,7 @@ insert into public.fee_rules (campus_id, code, name, amount_cents, unit, note, i
   ((select id from public.campuses where slug = 'boston-university'), 'delivery_evening', 'Evening delivery 5–7pm (additional)', 5999, 'flat', null, null, 4),
   ((select id from public.campuses where slug = 'boston-university'), 'offcampus_delivery', 'Off-campus delivery, peak move-in, 9am–5pm', 9999, 'flat', null, null, 5),
   ((select id from public.campuses where slug = 'boston-university'), 'ship_ahead_tier_10', 'Ship Ahead Starter – up to 10 packages', 37900, 'flat', 'Receiving, storage until move-in and curbside delivery.', 10, 6),
-  ((select id from public.campuses where slug = 'boston-university'), 'ship_ahead_tier_20', 'Ship Ahead Standard – up to 20 packages', 74900, 'flat', 'Receiving, storage until move-in and curbside delivery.', 20, 7),
+  ((select id from public.campuses where slug = 'boston-university'), 'ship_ahead_tier_20', 'Ship Ahead Standard – up to 20 packages', 40000, 'flat', 'Receiving, storage until move-in and curbside delivery.', 20, 7),
   ((select id from public.campuses where slug = 'boston-university'), 'ship_ahead_tier_35', 'Ship Ahead Max – up to 35 packages', 129900, 'flat', 'Receiving, storage until move-in and curbside delivery.', 35, 8),
   ((select id from public.campuses where slug = 'boston-university'), 'ship_ahead_extra', 'Ship Ahead extra package – over your tier', 3700, 'per_item', 'Charged as each extra package arrives.', null, 9),
   ((select id from public.campuses where slug = 'boston-university'), 'ship_ahead_oversize', 'Ship Ahead oversize package', 2500, 'per_item', 'Over 50 lb or longer than 36 in on any side.', null, 10),
