@@ -85,7 +85,7 @@ insert into public.calendar_windows (campus_id, key, label, starts_on, ends_on) 
   ((select id from public.campuses where slug = 'boston-university'), 'early_withdrawal_before', 'Mark "Early Withdrawal" if you need items back before', '2027-07-01', null),
   ((select id from public.campuses where slug = 'boston-university'), 'delivery_request_deadline', 'Fall delivery requests due (on campus)', '2027-08-02', null),
   ((select id from public.campuses where slug = 'boston-university'), 'offcampus_request_deadline', 'Fall delivery requests due (off campus)', '2027-08-05', null),
-  ((select id from public.campuses where slug = 'boston-university'), 'ship_ahead_arrival', 'Ship Ahead items must reach the warehouse by', '2027-08-05', null),
+  ((select id from public.campuses where slug = 'boston-university'), 'ship_ahead_arrival', 'Ship Ahead items must reach the warehouse by', '2027-08-10', null),
   ((select id from public.campuses where slug = 'boston-university'), 'fall_delivery_window', 'Fall storage delivery window', '2027-08-20', '2027-09-10'),
   ((select id from public.campuses where slug = 'boston-university'), 'peak_move_in', 'Peak move-in (free on-campus delivery 9am–5pm)', '2027-08-23', '2027-08-30')
 on conflict (campus_id, key) do nothing;

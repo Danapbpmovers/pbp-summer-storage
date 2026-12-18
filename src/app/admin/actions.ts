@@ -6,6 +6,8 @@ import { stripe } from '@/lib/stripe'
 import { sendEmail } from '@/lib/notify'
 import { money } from '@/lib/format'
 import { receive } from '@/lib/intake'
+import { normalizeShipCode } from '@/lib/shipahead'
+import { notifyPackageReceived } from '@/lib/packages'
 
 async function staff(manager = false) {
   const [sb, session] = await Promise.all([serverClient(), getSession()])
@@ -184,4 +186,35 @@ export async function togglePromo(fd: FormData) {
   await sb.from('promo_codes').update({ active }).eq('id', id)
   await audit(session.userId, active ? 'promo_enable' : 'promo_disable', 'promo_codes', id, {})
   revalidatePath('/admin/promos')
+}
+
+// ---------------------------------------------------------------- Ship Ahead packages
+/** Office matches an unmatched package to a Ship Ahead order by its code. */
+export async function matchPackage(fd: FormData) {
+  const { sb, session } = await staff()
+  const id = String(fd.get('package_id'))
+  const code = normalizeShipCode(String(fd.get('code') ?? ''))
+  if (!code) throw new Error('Enter a Ship Ahead code, like SA-48213.')
+  const { data: order } = await sb.from('orders').select('id, campus_id').eq('ship_code', code).maybeSingle()
+  if (!order) throw new Error(`No order with code ${code}.`)
+  const { data: pkg } = await sb.from('ship_packages').update({
+    order_id: order.id, campus_id: order.campus_id, status: 'received', matched_by: 'office', matched_at: new Date().toISOString(), matched_by_staff: session.userId,
+  }).eq('id', id).eq('status', 'unmatched').select('weight_lbs, size_class').maybeSingle()
+  if (!pkg) throw new Error('That package is no longer unmatched.')
+  await audit(session.userId, 'package_match', 'ship_packages', id, { code })
+  const db = adminClient()
+  if (db) {
+    await db.from('orders').update({ status: 'received', updated_at: new Date().toISOString() }).eq('id', order.id).in('status', ['confirmed', 'scheduled'])
+    await notifyPackageReceived(db, order.id, pkg)
+  }
+  revalidatePath('/admin/packages')
+}
+
+/** Office marks an unmatched package returned to the sender. */
+export async function returnPackage(fd: FormData) {
+  const { sb, session } = await staff()
+  const id = String(fd.get('package_id'))
+  await sb.from('ship_packages').update({ status: 'returned', note: String(fd.get('note') ?? '').slice(0, 500) || 'Returned to sender' }).eq('id', id).eq('status', 'unmatched')
+  await audit(session.userId, 'package_return', 'ship_packages', id, {})
+  revalidatePath('/admin/packages')
 }

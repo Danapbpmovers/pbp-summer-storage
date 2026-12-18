@@ -1,23 +1,37 @@
 'use client'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { money } from '@/lib/format'
 import { browserClient } from '@/lib/supabase/browser'
 import Scanner from './Scanner'
+import ShipAheadReceive from './ShipAheadReceive'
+import { shrink } from './shrink'
 import { addUnbookedItem, attachPhoto, logException, lookup, markReceived, type CrewItem } from './actions'
 
 // Phone-first intake screen for move-out stations and the warehouse.
 // Big targets, high contrast, one item at a time.
 
-async function shrink(file: File): Promise<Blob> {
-  const img = await createImageBitmap(file)
-  const scale = Math.min(1, 1600 / Math.max(img.width, img.height))
-  const c = document.createElement('canvas')
-  c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale)
-  c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
-  return new Promise((res) => c.toBlob((b) => res(b ?? file), 'image/jpeg', 0.8))
+export default function CrewApp({ staffName }: { staffName: string }) {
+  const [mode, setMode] = useState<'items' | 'packages'>('items')
+  useEffect(() => { if (localStorage.getItem('crew-mode') === 'packages') setMode('packages') }, [])
+  const choose = (m: 'items' | 'packages') => { setMode(m); localStorage.setItem('crew-mode', m) }
+  return (
+    <div className="mx-auto min-h-screen max-w-lg bg-white px-4 pb-28 pt-4 text-[17px] text-black">
+      <header className="mb-4 flex items-center justify-between">
+        <p className="text-xl font-black">{mode === 'items' ? 'Crew intake' : 'Ship Ahead receiving'}</p>
+        <span className="text-sm text-stone-600">{staffName}</span>
+      </header>
+      <div className="mb-5 grid grid-cols-2 rounded-xl border-2 border-black p-1" role="tablist" aria-label="What you're receiving">
+        {([['items', 'Storage items'], ['packages', 'Ship Ahead packages']] as const).map(([k, label]) => (
+          <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => choose(k)}
+            className={`min-h-12 rounded-lg font-bold ${mode === k ? 'bg-ink-900 text-white' : ''}`}>{label}</button>
+        ))}
+      </div>
+      {mode === 'items' ? <ItemIntake /> : <ShipAheadReceive />}
+    </div>
+  )
 }
 
-export default function CrewApp({ staffName }: { staffName: string }) {
+function ItemIntake() {
   const [scanning, setScanning] = useState(false)
   const [code, setCode] = useState('')
   const [item, setItem] = useState<CrewItem | null>(null)
@@ -74,12 +88,7 @@ export default function CrewApp({ staffName }: { staffName: string }) {
   }
 
   return (
-    <div className="mx-auto min-h-screen max-w-lg bg-white px-4 pb-28 pt-4 text-[17px] text-black">
-      <header className="mb-4 flex items-center justify-between">
-        <p className="text-xl font-black">Crew intake</p>
-        <span className="text-sm text-stone-600">{staffName}</span>
-      </header>
-
+    <div>
       <button type="button" onClick={() => setScanning(true)} className="flex min-h-20 w-full items-center justify-center gap-3 rounded-2xl bg-ink-900 text-2xl font-black text-white active:bg-ink-800">
         <svg className="h-8 w-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10" /></svg>
         Scan label

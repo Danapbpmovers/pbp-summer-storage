@@ -8,20 +8,26 @@ import { PayButtons, DeliveryRequestForm, ClaimForm } from '@/components/portal'
 import { signPhotos } from '@/lib/photos'
 import { ADDABLE_STATUSES } from '@/lib/orders'
 import { ClaimKind } from '@/components/ClaimKind'
+import ShipAddressCard from '@/components/ShipAddressCard'
+import { carrierLabel, shipAheadAddress } from '@/lib/shipahead'
 
 export default async function OrderPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ paid?: string; pending?: string; cancelled?: string; requested?: string; added?: string }> }) {
   const [{ id }, sp, sb] = await Promise.all([params, searchParams, serverClient()])
   const { data: o } = await sb!.from('orders').select('*, campuses(slug, name, short_name)').eq('id', id).maybeSingle()
   if (!o) notFound()
   const campus = o.campuses as { slug: string; name: string; short_name: string }
-  const [{ data: items }, { data: charges }, { data: appts }, { data: claims }, data] = await Promise.all([
+  const shipAhead = o.service === 'ship_ahead'
+  const [{ data: items }, { data: charges }, { data: appts }, { data: claims }, data, { data: packages }] = await Promise.all([
     sb!.from('order_items').select('*').eq('order_id', id).order('created_at'),
     sb!.from('charges').select('*').eq('order_id', id).order('created_at'),
     sb!.from('appointments').select('*, locations(name)').eq('order_id', id).order('created_at'),
     sb!.from('claims').select('*').eq('order_id', id).order('created_at'),
     getCampusData(campus.slug),
+    shipAhead
+      ? sb!.from('ship_packages').select('id, status, tracking, carrier, size_class, weight_lbs, photos, note, received_at').eq('order_id', id).neq('status', 'expected').order('received_at', { ascending: false })
+      : Promise.resolve({ data: [] as never[] }),
   ])
-  const photoUrls = await signPhotos(sb!, 'intake-photos', (items ?? []).flatMap((it) => it.photos ?? []))
+  const photoUrls = await signPhotos(sb!, 'intake-photos', [...(items ?? []).flatMap((it) => it.photos ?? []), ...(packages ?? []).flatMap((pk) => pk.photos ?? [])])
   const claimWindowDays = data?.insurance.claim_window_days ?? 3
   const deliveredAt = o.delivered_at ? new Date(o.delivered_at) : null
   const claimDeadline = deliveredAt ? new Date(deliveredAt.getTime() + claimWindowDays * 86400000) : null
@@ -61,6 +67,46 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
 
       <div className="mt-10 grid gap-8 lg:grid-cols-[1.5fr_1fr]">
         <section aria-labelledby="items">
+          {shipAhead && o.ship_code && (
+            <div className="mb-10">
+              <ShipAddressCard code={o.ship_code} address={shipAheadAddress(`${o.student_first_name} ${o.student_last_name}`, o.ship_code, campus.short_name)} />
+            </div>
+          )}
+          {shipAhead ? (
+            <>
+              <div className="flex items-center justify-between">
+                <h2 id="items" className="h3 text-xl">Packages received ({packages?.length ?? 0}{items?.length ? ` of ${items.length} booked` : ''})</h2>
+                {ADDABLE_STATUSES.includes(o.status) && <Link href={`/app/orders/${id}/add`} className="btn-primary btn-sm">Add packages</Link>}
+              </div>
+              {!packages?.length ? (
+                <p className="mt-3 text-stone-600">No packages yet. Each one shows here, with a photo, the day it arrives.</p>
+              ) : (
+                <div className="mt-3 overflow-x-auto rounded-xl border border-stone-200 bg-white">
+                  <table className="tbl">
+                    <thead><tr><th>Received</th><th>Package</th><th>Photo</th></tr></thead>
+                    <tbody>
+                      {packages.map((pk) => (
+                        <tr key={pk.id}>
+                          <td className="whitespace-nowrap">{pk.received_at ? shortDay(pk.received_at) : '—'}</td>
+                          <td>
+                            <span className="capitalize">{pk.size_class ?? 'Package'}</span>{pk.weight_lbs ? `, ${pk.weight_lbs} lb` : ''}
+                            {pk.tracking && <span className="block font-mono text-xs text-stone-500">{pk.carrier ? `${carrierLabel[pk.carrier] ?? pk.carrier} ` : ''}{pk.tracking}</span>}
+                            {pk.note && <span className="block text-xs italic text-stone-600">{pk.note}</span>}
+                            {pk.status === 'delivered' && <span className="block text-xs font-semibold text-ok">Delivered</span>}
+                          </td>
+                          <td>
+                            {(pk.photos as string[]).slice(0, 1).map((ph) => photoUrls[ph] && (
+                              <a key={ph} href={photoUrls[ph]} target="_blank" rel="noreferrer"><img src={photoUrls[ph]} alt="Package as received" className="h-12 w-12 rounded-md object-cover" /></a>
+                            ))}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          ) : (<>
           <div className="flex items-center justify-between">
             <h2 id="items" className="h3 text-xl">Items ({items?.length ?? 0})</h2>
             <span className="flex gap-2">
@@ -95,6 +141,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
               </table>
             </div>
           )}
+          </>)}
 
           <h2 id="billing" className="h3 mt-10 text-xl">Charges</h2>
           <div className="mt-3 overflow-x-auto rounded-xl border border-stone-200 bg-white">
@@ -150,7 +197,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
             <h2 className="h3">Drop-off</h2>
             {dropoff ? (
               <p className="mt-2 text-stone-700">{dropoff.kind === 'station_dropoff' ? `Station: ${(dropoff.locations as { name: string } | null)?.name ?? ''}` : `Curbside: ${dropoff.address}`}<br />{dropoff.date ? shortDay(dropoff.date) : ''} {dropoff.window_label}</p>
-            ) : <p className="mt-2 text-stone-600">{o.service === 'ship_ahead' ? 'Ship your boxes to the warehouse.' : 'Not scheduled yet. You can also just bring items to any station during move-out week.'}</p>}
+            ) : <p className="mt-2 text-stone-600">{o.service === 'ship_ahead' ? 'Ship every order to the address on this page, with the Ship Ahead code in the name.' : 'Not scheduled yet. You can also just bring items to any station during move-out week.'}</p>}
           </div>
           <div className="panel">
             <h2 className="h3">Fall return</h2>

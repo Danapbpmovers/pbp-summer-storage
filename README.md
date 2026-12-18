@@ -13,8 +13,9 @@ Stripe (Checkout + saved payment methods), Resend (email), Twilio (SMS). Hosted 
 | Marketing | `/`, `/schools`, `/schools/[slug]`, `/how-it-works`, `/pricing` (live calculator), `/ship-ahead`, `/shipping`, `/for-parents`, `/packing-guidelines`, `/faq`, `/about`, `/contact`, `/employment`, `/reviews`, `/terms`, `/privacy` (drafts) |
 | Booking | `/book`: 6 steps (school → you → items → coverage → schedule → review & pay), sticky live total, student/parent toggle, “reserve now, add items later”, saved progress |
 | Customer | `/app` (orders), `/app/orders/[id]` (timeline, items, charges, pay, request delivery), `/app/orders/[id]/labels` (QR labels to print), `/app/settings` (share with a parent or student) |
-| Staff | `/admin` (overview + open owner questions), `/admin/orders` (search, status, delivery hold, intake, add charge / charge saved card, refunds), `/admin/claims` (claims queue), `/admin/promos` (promo codes), `/admin/catalog` (prices), `/admin/calendar` (dates + slot capacity), `/api/admin/export` (CSV) |
+| Staff | `/admin` (overview + open owner questions), `/admin/packages` (Ship Ahead unmatched queue), `/admin/orders` (search, status, delivery hold, intake, add charge / charge saved card, refunds), `/admin/claims` (claims queue), `/admin/promos` (promo codes), `/admin/catalog` (prices), `/admin/calendar` (dates + slot capacity), `/api/admin/export` (CSV) |
 | Crew | `/crew`: phone screen for stations and the warehouse. Scan a QR label with the camera (or type the code), take intake photos, log weight and bin, add unthawed-fridge or shrinkwrap fees, add items that weren't booked, and mark items received. Over 50 lb adds the overweight fee automatically. |
+| Ship Ahead | Each Ship Ahead order gets a code (`SA-` + 5 digits) that families put in the name line of every online order. Crew receives packages in `/crew` → Ship Ahead packages (scan or type the tracking number, match the code, size, label photo, shelf); families get a text and see each package with its photo on the order page. Packages without a code go to `/admin/packages` for the office to match. |
 
 ### Pricing rules
 
@@ -35,7 +36,7 @@ Stripe (Checkout + saved payment methods), Resend (email), Twilio (SMS). Hosted 
 ## Set up
 
 1. **Supabase:** create a project, then in the SQL editor run `supabase/migrations/0001_schema.sql`,
-   `0002_seed.sql`, then `0003_crew_claims_promos.sql`. In Auth → URL configuration, set the site URL and add `https://<your-domain>/auth/callback`.
+   `0002_seed.sql`, `0003_crew_claims_promos.sql`, then `0004_ship_ahead_packages.sql`. In Auth → URL configuration, set the site URL and add `https://<your-domain>/auth/callback`.
 2. **Env:** copy `.env.example` to `.env.local` and fill in the Supabase URL, anon key and service-role key.
 3. **Make yourself admin:** book once or sign up, then run
    `update public.profiles set role = 'admin' where email = 'you@…';`

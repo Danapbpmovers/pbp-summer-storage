@@ -113,7 +113,7 @@ export const buSeed: CampusData = {
     { key: 'early_withdrawal_before', label: 'Mark "Early Withdrawal" if you need items back before', starts_on: '2027-07-01', ends_on: null },
     { key: 'delivery_request_deadline', label: 'Fall delivery requests due (on campus)', starts_on: '2027-08-02', ends_on: null },
     { key: 'offcampus_request_deadline', label: 'Fall delivery requests due (off campus)', starts_on: '2027-08-05', ends_on: null },
-    { key: 'ship_ahead_arrival', label: 'Ship Ahead items must reach the warehouse by', starts_on: '2027-08-05', ends_on: null },
+    { key: 'ship_ahead_arrival', label: 'Ship Ahead items must reach the warehouse by', starts_on: '2027-08-10', ends_on: null },
     { key: 'fall_delivery_window', label: 'Fall storage delivery window', starts_on: '2027-08-20', ends_on: '2027-09-10' },
     { key: 'peak_move_in', label: 'Peak move-in (free on-campus delivery 9am–5pm)', starts_on: '2027-08-23', ends_on: '2027-08-30' },
   ],

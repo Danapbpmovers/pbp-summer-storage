@@ -11,13 +11,16 @@ export default async function AdminOrder({ params }: { params: Promise<{ id: str
   const sb = (await serverClient())!
   const { data: o } = await sb.from('orders').select('*, campuses(name, short_name), profiles(email, phone, first_name, last_name, stripe_customer_id)').eq('id', id).maybeSingle()
   if (!o) notFound()
-  const [{ data: items }, { data: charges }, { data: appts }, { data: fees }] = await Promise.all([
+  const [{ data: items }, { data: charges }, { data: appts }, { data: fees }, { data: packages }] = await Promise.all([
     sb.from('order_items').select('*').eq('order_id', id).order('created_at'),
     sb.from('charges').select('*').eq('order_id', id).order('created_at'),
     sb.from('appointments').select('*, locations(name)').eq('order_id', id).order('created_at'),
     sb.from('fee_rules').select('code, name, amount_cents, unit').eq('campus_id', o.campus_id).eq('active', true).order('sort'),
+    o.service === 'ship_ahead'
+      ? sb.from('ship_packages').select('*').eq('order_id', id).order('received_at', { ascending: false })
+      : Promise.resolve({ data: [] as never[] }),
   ])
-  const photoUrls = await signPhotos(sb, 'intake-photos', (items ?? []).flatMap((it) => it.photos ?? []))
+  const photoUrls = await signPhotos(sb, 'intake-photos', [...(items ?? []).flatMap((it) => it.photos ?? []), ...(packages ?? []).flatMap((p) => p.photos ?? [])])
   const { count: claimCount } = await sb.from('claims').select('id', { count: 'exact', head: true }).eq('order_id', id)
   const acct = o.profiles as { email: string; phone: string; first_name: string; last_name: string; stripe_customer_id: string | null }
 
@@ -29,10 +32,36 @@ export default async function AdminOrder({ params }: { params: Promise<{ id: str
         <span className="badge bg-ink-900 px-3 py-1 text-sm text-white">{orderStatusLabel(o.status)}</span>
       </div>
       {!!claimCount && <p className="mt-2"><Link href="/admin/claims?status=all" className="badge bg-red-100 text-red-800">{claimCount} claim{claimCount > 1 ? 's' : ''} on this order</Link></p>}
-      <p className="mt-1 text-stone-600">{(o.campuses as { name: string }).name} · {o.service === 'storage' ? 'Summer storage' : 'Ship Ahead'} · booked by {o.booked_by} · account {acct.email} {acct.phone}</p>
+      <p className="mt-1 text-stone-600">{(o.campuses as { name: string }).name} · {o.service === 'storage' ? 'Summer storage' : 'Ship Ahead'}{o.ship_code ? <> · code <span className="font-mono font-semibold text-ink-900">{o.ship_code}</span></> : null} · booked by {o.booked_by} · account {acct.email} {acct.phone}</p>
 
       <div className="mt-8 grid gap-6 lg:grid-cols-[1.6fr_1fr]">
         <div className="space-y-6">
+          {o.service === 'ship_ahead' && (
+            <section className="panel">
+              <h2 className="h3">Packages received ({(packages ?? []).filter((p) => p.status !== 'expected').length}{items?.length ? ` of ${items.length} booked` : ''})</h2>
+              <div className="mt-3 overflow-x-auto">
+                <table className="tbl">
+                  <thead><tr><th>Received</th><th>Package</th><th>Shelf</th><th>Status</th></tr></thead>
+                  <tbody>
+                    {(packages ?? []).map((p) => (
+                      <tr key={p.id}>
+                        <td className="whitespace-nowrap">{p.received_at ? shortDay(p.received_at) : '—'}</td>
+                        <td><span className="capitalize">{p.size_class ?? '—'}</span>{p.weight_lbs ? `, ${p.weight_lbs} lb` : ''}
+                          {p.tracking && <span className="block font-mono text-xs text-stone-500">{p.tracking}</span>}
+                          {p.matched_by === 'name' && <span className="block text-xs font-semibold text-red-700">Matched by name</span>}
+                          {p.note && <span className="block text-xs italic text-stone-600">{p.note}</span>}
+                          {!!p.photos?.length && <span className="mt-1 flex gap-1">{(p.photos as string[]).map((ph) => photoUrls[ph] && <a key={ph} href={photoUrls[ph]} target="_blank" rel="noreferrer"><img src={photoUrls[ph]} alt="Package" className="h-10 w-10 rounded object-cover" /></a>)}</span>}
+                        </td>
+                        <td className="font-mono text-xs">{p.shelf ?? '—'}</td>
+                        <td className="capitalize">{p.status.replace('_', ' ')}</td>
+                      </tr>
+                    ))}
+                    {!packages?.length && <tr><td colSpan={4} className="text-stone-500">No packages yet.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
           <section className="panel">
             <h2 className="h3">Items & intake</h2>
             <div className="mt-3 overflow-x-auto">

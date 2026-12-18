@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { normalizeShipCode } from '@/lib/shipahead'
 import { serverClient } from '@/lib/supabase/server'
 import { money, shortDay } from '@/lib/format'
 import { orderStatusLabel, orderStatusSteps } from '@/lib/types'
@@ -10,14 +11,15 @@ export default async function AdminOrders({ searchParams }: { searchParams: Prom
   if (status) query = query.eq('status', status)
   if (q) {
     const term = q.replace(/[%,()]/g, '').slice(0, 60)
-    query = /^\d+$/.test(term) ? query.eq('order_number', Number(term)) : query.or(`student_last_name.ilike.%${term}%,student_email.ilike.%${term}%,student_first_name.ilike.%${term}%`)
+    const code = normalizeShipCode(term)
+    query = code && /^sa/i.test(term) ? query.eq('ship_code', code) : /^\d+$/.test(term) ? query.eq('order_number', Number(term)) : query.or(`student_last_name.ilike.%${term}%,student_email.ilike.%${term}%,student_first_name.ilike.%${term}%`)
   }
   const { data: orders } = await query
   return (
     <>
       <h1 className="h2">Orders</h1>
       <form className="mt-5 flex flex-wrap gap-2" action="/admin/orders">
-        <input name="q" defaultValue={q} placeholder="Name, email or order #" className="input max-w-xs" />
+        <input name="q" defaultValue={q} placeholder="Name, email, order # or SA- code" className="input max-w-xs" />
         <select name="status" defaultValue={status ?? ''} className="input max-w-[200px]">
           <option value="">All statuses</option>
           {[...orderStatusSteps.map((x) => x.status), 'pending_payment', 'cancelled'].map((s) => <option key={s} value={s}>{orderStatusLabel(s)}</option>)}
