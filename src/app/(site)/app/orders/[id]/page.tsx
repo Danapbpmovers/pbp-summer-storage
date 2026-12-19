@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { serverClient } from '@/lib/supabase/server'
 import { getCampusData } from '@/lib/campus'
-import { day, money, shortDay, todayIso, windowStartHour } from '@/lib/format'
+import { chargeStatusText, day, money, shortDay, todayIso, windowStartHour } from '@/lib/format'
 import { orderStatusLabel, statusStepIndex, statusStepsFor } from '@/lib/types'
 import { PayButtons, DeliveryRequestForm, ClaimForm } from '@/components/portal'
 import { signPhotos } from '@/lib/photos'
@@ -180,7 +180,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
                   <tr key={c.id}>
                     <td className="whitespace-nowrap">{shortDay(c.created_at)}</td>
                     <td>{c.description}<span className="block text-xs text-stone-500">{c.payment_method === 'card' ? 'Card' : c.payment_method === 'ach' ? 'Bank transfer, ACH discount applied' : ''}</span></td>
-                    <td className="capitalize">{c.status}</td>
+                    <td>{chargeStatusText(c.status)}{c.status === 'void' && c.void_reason ? <span className="block text-xs text-stone-500">{c.void_reason}</span> : null}</td>
                     <td className="text-right font-semibold">{money(c.amount_cents)}{c.refunded_cents ? <span className="block text-xs text-ok">−{money(c.refunded_cents)} refunded</span> : null}</td>
                   </tr>
                 ))}
@@ -204,7 +204,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
                           <ClaimKind kind={c.kind} />
                           <p className="mt-1.5 font-semibold text-ink-900">{c.description}</p>
                         </div>
-                        <span className="badge shrink-0 bg-sand-100 capitalize text-ink-800">{c.status}</span>
+                        <span className="badge shrink-0 bg-sand-100 text-ink-800">{chargeStatusText(c.status)}</span>
                       </div>
                       <p className="mt-1 text-sm text-stone-600">Filed {shortDay(c.created_at)}{c.amount_claimed_cents ? ` · claimed ${money(c.amount_claimed_cents)}` : ''}{c.approved_cents != null ? ` · approved ${money(c.approved_cents)}` : ''}</p>
                       {c.resolution && <p className="mt-2 text-sm text-stone-700">{c.resolution}</p>}

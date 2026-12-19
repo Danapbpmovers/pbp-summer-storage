@@ -46,3 +46,7 @@ export const phoneText = (p: string | null | undefined) => (p && /^\+1\d{10}$/.t
 /** Date and time in Boston, e.g. "Fri, Dec 18, 9:58 PM". */
 export const dayTime = (ts: string) =>
   new Date(ts).toLocaleString('en-US', { timeZone: TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+
+/** Charge status as families and staff read it. */
+export const chargeStatusText = (s: string) =>
+  ({ open: 'Due', processing: 'Processing', paid: 'Paid', failed: 'Payment failed', refunded: 'Refunded', void: 'Waived' } as Record<string, string>)[s] ?? s

@@ -1,14 +1,15 @@
 import { carrierStatusText } from '@/lib/shipahead'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { serverClient } from '@/lib/supabase/server'
-import { money, shortDay } from '@/lib/format'
+import { getSession, isManagerRole, serverClient } from '@/lib/supabase/server'
+import { chargeStatusText, money, shortDay } from '@/lib/format'
 import { orderStatusLabel, orderStatusSteps } from '@/lib/types'
 import { signPhotos } from '@/lib/photos'
-import { addCharge, receiveItem, refundCharge, updateOrder } from '../../actions'
+import { addCharge, receiveItem, refundCharge, updateOrder, waiveCharge } from '../../actions'
 
-export default async function AdminOrder({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params
+export default async function AdminOrder({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> }) {
+  const [{ id }, { error }, session] = await Promise.all([params, searchParams, getSession()])
+  const canWaive = isManagerRole(session?.profile?.role)
   const sb = (await serverClient())!
   const { data: o } = await sb.from('orders').select('*, campuses(name, short_name), profiles(email, phone, first_name, last_name, stripe_customer_id)').eq('id', id).maybeSingle()
   if (!o) notFound()
@@ -32,6 +33,7 @@ export default async function AdminOrder({ params }: { params: Promise<{ id: str
         <h1 className="h2">#{o.order_number} · {o.student_first_name} {o.student_last_name}</h1>
         <span className="badge bg-ink-900 px-3 py-1 text-sm text-white">{orderStatusLabel(o.status, o.service)}</span>
       </div>
+      {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">{error}</p>}
       {!!claimCount && <p className="mt-2"><Link href="/admin/claims?status=all" className="badge bg-red-100 text-red-800">{claimCount} claim{claimCount > 1 ? 's' : ''} on this order</Link></p>}
       <p className="mt-1 text-stone-600">{(o.campuses as { name: string }).name} · {o.service === 'storage' ? 'Summer storage' : 'Ship Ahead'}{o.ship_code ? <> · code <span className="font-mono font-semibold text-ink-900">{o.ship_code}</span></> : null}{o.service === 'ship_ahead' ? <> · {o.ship_tier ? o.ship_tier.replace('ship_ahead_tier_', 'tier ') : 'no tier'}, {o.ship_included ?? 0} included{o.liability_waiver_at ? ' · no-liability accepted' : ''}</> : null} · booked by {o.booked_by} · account {acct.email} {acct.phone}</p>
 
@@ -105,7 +107,7 @@ export default async function AdminOrder({ params }: { params: Promise<{ id: str
                 {(charges ?? []).map((c) => (
                   <tr key={c.id}>
                     <td>{c.description}<span className="block text-xs text-stone-500">{c.payment_method ?? '—'}{c.card_fee_cents ? ` · incl. ${money(c.card_fee_cents)} listed card price over ACH` : ''}</span></td>
-                    <td className="capitalize">{c.status}</td>
+                    <td>{chargeStatusText(c.status)}{c.status === 'void' && c.void_reason ? <span className="block text-xs text-stone-500">{c.void_reason}</span> : null}</td>
                     <td className="text-right">{money(c.amount_cents)}{c.refunded_cents ? <span className="block text-xs text-ok">−{money(c.refunded_cents)}</span> : null}</td>
                     <td>
                       {c.status === 'paid' && c.stripe_payment_intent_id && (
@@ -113,6 +115,13 @@ export default async function AdminOrder({ params }: { params: Promise<{ id: str
                           <input type="hidden" name="charge_id" value={c.id} />
                           <input name="amount" placeholder="$ all" className="input min-h-9 w-20 px-2 py-1" aria-label="Refund amount" />
                           <button className="btn-outline btn-sm">Refund</button>
+                        </form>
+                      )}
+                      {(c.status === 'open' || c.status === 'failed') && canWaive && (
+                        <form action={waiveCharge} className="flex gap-1">
+                          <input type="hidden" name="charge_id" value={c.id} />
+                          <input name="reason" required maxLength={200} placeholder="Reason (family sees it)" className="input min-h-9 w-44 px-2 py-1" aria-label="Reason for waiving" />
+                          <button className="btn-outline btn-sm">Waive</button>
                         </form>
                       )}
                     </td>

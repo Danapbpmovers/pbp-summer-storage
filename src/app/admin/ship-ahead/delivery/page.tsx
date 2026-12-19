@@ -1,15 +1,17 @@
 import Link from 'next/link'
-import { serverClient } from '@/lib/supabase/server'
+import { getSession, isManagerRole, serverClient } from '@/lib/supabase/server'
 import { phoneText, todayIso, windowStartHour } from '@/lib/format'
-import { setTruck } from '../../actions'
+import { setTruck, textStops } from '../../actions'
 import PrintButton from './PrintButton'
 
 // Truck lists for a Ship Ahead delivery day: stops by window and hall, with package counts and shelf
 // spots for pulling carts, and flags for anything that will hold a stop up.
 
+const LIVE = ['requested', 'scheduled']
 const dayLabel = (ymd: string) => new Date(`${ymd}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
-export default async function DeliveryLists({ searchParams }: { searchParams: Promise<{ date?: string; truck?: string }> }) {
-  const sp = await searchParams
+export default async function DeliveryLists({ searchParams }: { searchParams: Promise<{ date?: string; truck?: string; sent?: string; error?: string }> }) {
+  const [sp, session] = await Promise.all([searchParams, getSession()])
+  const canText = isManagerRole(session?.profile?.role)
   const sb = (await serverClient())!
   const { data: slots } = await sb.from('slots').select('id, date, window_label, capacity, booked').eq('service', 'ship_ahead').order('date')
   const dates = [...new Set((slots ?? []).map((s) => s.date))]
@@ -37,6 +39,7 @@ export default async function DeliveryLists({ searchParams }: { searchParams: Pr
   }).sort((x, y) => windowStartHour(x.window_label) - windowStartHour(y.window_label) || (x.hall ?? '~').localeCompare(y.hall ?? '~'))
   const windows = [...new Set(daySlots.sort((a, b) => windowStartHour(a.window_label) - windowStartHour(b.window_label)).map((s) => s.window_label))]
   const total = stops.reduce((n, s) => n + s.onShelf + s.onTruck, 0)
+  const openStops = stops.filter((x) => LIVE.includes(x.status)).length
 
   return (
     <>
@@ -67,6 +70,27 @@ export default async function DeliveryLists({ searchParams }: { searchParams: Pr
             </div>
             <PrintButton />
           </div>
+          {sp.sent && <p role="status" className="no-print mt-3 rounded-lg bg-green-50 px-3 py-2 text-sm font-semibold text-green-800">Sent to {sp.sent} stop{sp.sent === '1' ? '' : 's'}.</p>}
+          {sp.error && <p role="alert" className="no-print mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">{sp.error}</p>}
+          {canText && openStops > 0 && (
+            <details className="no-print mt-4 rounded-xl border border-stone-200 bg-white p-4">
+              <summary className="cursor-pointer font-semibold text-ink-900">Text these stops</summary>
+              <form action={textStops} className="mt-3 grid max-w-2xl gap-3">
+                <input type="hidden" name="date" value={date} />
+                {sp.truck && <input type="hidden" name="truck" value={sp.truck} />}
+                <p className="text-sm text-stone-600">Goes to the person meeting the truck and to the family, for stops not yet delivered{sp.truck ? ` on ${sp.truck}` : ''}. Only numbers that agreed to texts get one. “PackStoreShip:” is added at the start.</p>
+                <label className="label" htmlFor="bulk-window">Stops</label>
+                <select id="bulk-window" name="window" className="input max-w-xs">
+                  <option value="">All windows ({openStops})</option>
+                  {windows.map((w) => { const n = stops.filter((x) => x.window_label === w && LIVE.includes(x.status)).length; return n ? <option key={w} value={w}>{w} ({n})</option> : null })}
+                </select>
+                <label className="label" htmlFor="bulk-msg">Message</label>
+                <textarea id="bulk-msg" name="message" required minLength={5} maxLength={300} rows={3} className="input" placeholder="Our trucks are running about 30 minutes late today. We’ll text when we’re 15 minutes away." />
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="email" /> Also email each family</label>
+                <button className="btn-dark w-fit">Send</button>
+              </form>
+            </details>
+          )}
           {windows.map((w) => {
             const here = stops.filter((s) => s.window_label === w)
             const slot = daySlots.find((s) => s.window_label === w)
