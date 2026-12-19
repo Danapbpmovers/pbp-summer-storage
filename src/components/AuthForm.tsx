@@ -16,7 +16,7 @@ export function LoginForm({ next }: { next: string }) {
       setBusy(true); setError('')
       const { error } = await sb.auth.signInWithPassword({ email, password })
       if (error) { setError(error.message === 'Invalid login credentials' ? 'That email and password don’t match.' : error.message); setBusy(false); return }
-      window.location.href = next.startsWith('/') ? next : '/app'
+      window.location.href = next.startsWith('/') && !next.startsWith('//') ? next : '/app'
     }}>
       <div><label htmlFor="email" className="label">Email</label><input id="email" type="email" required autoComplete="email" className="input" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
       <div><label htmlFor="password" className="label">Password</label><input id="password" type="password" required autoComplete="current-password" className="input" value={password} onChange={(e) => setPassword(e.target.value)} /></div>

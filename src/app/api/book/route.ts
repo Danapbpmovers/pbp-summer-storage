@@ -151,7 +151,7 @@ export async function POST(req: Request) {
   if (promo) await db.rpc('use_promo', { p_code: promo.code })
 
   // ---------------------------------------------------------------- payment
-  const orderUrl = newAccount ? `${siteUrl}/book/thanks?order=${order.order_number}${s.service === 'ship_ahead' ? '&service=ship_ahead' : ''}` : `${siteUrl}/app/orders/${order.id}`
+  const orderUrl = newAccount ? `${siteUrl}/book/thanks?order=${order.order_number}&service=${s.service === 'ship_ahead' ? 'ship_ahead' : 'storage'}&campus=${data.campus.slug}&as=${s.booked_by === 'parent' ? 'parent' : 'student'}` : `${siteUrl}/app/orders/${order.id}`
   const summary = q.lines.map((l) => `• ${l.label}${l.qty > 1 ? ` × ${l.qty}` : ''}: ${money(l.total_cents)}`).join('\n')
 
   const { data: charge } = await db.from('charges').insert({
