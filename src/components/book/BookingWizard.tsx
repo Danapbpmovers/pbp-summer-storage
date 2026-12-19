@@ -59,17 +59,22 @@ const shipAheadSteps = ['School', 'You', 'Packages', 'Liability', 'Delivery', 'R
 interface Props {
   campuses: Campus[]
   data: CampusData
-  initial: { campus: string; as: 'student' | 'parent'; service: 'storage' | 'ship_ahead'; items: Record<string, number> }
+  /** fresh: opened from a link that names the service (e.g. "Add summer storage"), so a saved draft doesn't take over. */
+  initial: { campus: string; as: 'student' | 'parent'; service: 'storage' | 'ship_ahead'; items: Record<string, number>; fresh?: boolean; serviceFromLink?: boolean }
   signedIn: { email: string; first_name: string; last_name: string; phone: string } | null
+  /** For a signed-in family: the student from their latest order, and the parent's own details. */
+  prefill?: { student: { first_name: string; last_name: string; email: string; phone: string } | null; parent: { name: string; email: string; phone: string } | null } | null
   backendReady: boolean
 }
 
-export default function BookingWizard({ campuses, data, initial, signedIn, backendReady }: Props) {
+export default function BookingWizard({ campuses, data, initial, signedIn, prefill, backendReady }: Props) {
   const [s, setS] = useState<WizardState>(() => {
     const b = blank(initial.campus, initial.as, initial.service)
     b.items = initial.items
     b.declared_value_cents = data.insurance.included_cents
-    if (signedIn) b.student = { ...b.student, email: signedIn.email, first_name: signedIn.first_name, last_name: signedIn.last_name, phone: signedIn.phone }
+    if (prefill?.student) b.student = { ...b.student, ...prefill.student }
+    else if (signedIn && initial.as === 'student') b.student = { ...b.student, email: signedIn.email, first_name: signedIn.first_name, last_name: signedIn.last_name, phone: signedIn.phone }
+    if (prefill?.parent) b.parent = prefill.parent
     return b
   })
   const [step, setStep] = useState(0)
@@ -87,8 +92,11 @@ export default function BookingWizard({ campuses, data, initial, signedIn, backe
       const raw = localStorage.getItem(STORAGE_KEY)
       if (raw) {
         const saved = JSON.parse(raw) as { s: WizardState; step: number }
-        if (saved.s.campus === initial.campus && Object.keys(initial.items).length === 0) {
-          setS((cur) => ({ ...cur, ...saved.s, ship_tier: saved.s.ship_tier ?? '', no_liability: false, password: '', booked_by: initial.as === 'parent' ? 'parent' : saved.s.booked_by }))
+        if (saved.s.campus === initial.campus && Object.keys(initial.items).length === 0 && !initial.fresh) {
+          // A link that names the service wins over the draft's; drop-off then has to match that service.
+          const service = initial.serviceFromLink ? initial.service : saved.s.service
+          const dropoff_method = service === saved.s.service ? saved.s.dropoff_method : service === 'ship_ahead' ? 'undecided' : 'station'
+          setS((cur) => ({ ...cur, ...saved.s, service, dropoff_method, ship_tier: saved.s.ship_tier ?? '', no_liability: false, password: '', booked_by: initial.as === 'parent' ? 'parent' : saved.s.booked_by }))
           setStep(Math.min(saved.step, 4))
         }
       }
@@ -233,7 +241,7 @@ export default function BookingWizard({ campuses, data, initial, signedIn, backe
               <div className="space-y-6">
                 <div>
                   <label htmlFor="campus" className="label">School</label>
-                  <select id="campus" className="input max-w-md" value={s.campus} onChange={(e) => { window.location.href = `/book?campus=${e.target.value}` }}>
+                  <select id="campus" className="input max-w-md" value={s.campus} onChange={(e) => { window.location.href = `/book?campus=${e.target.value}&service=${s.service}` }}>
                     {campuses.map((c) => <option key={c.slug} value={c.slug} disabled={!c.bookable}>{c.name}{c.bookable ? '' : ' (coming soon)'}</option>)}
                   </select>
                 </div>
@@ -248,7 +256,8 @@ export default function BookingWizard({ campuses, data, initial, signedIn, backe
                       </label>
                     ))}
                   </div>
-                  <p className="hint mt-3">Shipping home instead? <Link href="/shipping" className="font-semibold text-pbp-700 underline">See shipping</Link>.</p>
+                  <p className="hint mt-3">Need both? Book one now, then add the other from your account. Your details carry over.</p>
+                  <p className="hint mt-1">Shipping home instead? <Link href="/shipping" className="font-semibold text-pbp-700 underline">See shipping</Link>.</p>
                 </fieldset>
               </div>
             )}

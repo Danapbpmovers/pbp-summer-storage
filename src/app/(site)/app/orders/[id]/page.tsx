@@ -23,6 +23,11 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   if (!o) notFound()
   const campus = o.campuses as { slug: string; name: string; short_name: string }
   const shipAhead = o.service === 'ship_ahead'
+  // Cross-sell: offer the other service for the same student, school and season, unless they already have it.
+  const otherService = shipAhead ? 'storage' : 'ship_ahead'
+  const { count: hasOther } = await sb!.from('orders').select('id', { count: 'exact', head: true })
+    .eq('campus_id', o.campus_id).eq('season', o.season).eq('service', otherService).eq('student_email', o.student_email).neq('status', 'cancelled')
+  const offerOther = o.status !== 'cancelled' && !hasOther
   const [{ data: items }, { data: charges }, { data: appts }, { data: claims }, data, { data: packages }, { data: expected }] = await Promise.all([
     sb!.from('order_items').select('*').eq('order_id', id).order('created_at'),
     sb!.from('charges').select('*').eq('order_id', id).order('created_at'),
@@ -252,6 +257,17 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
               </>
             )}
           </div>
+          )}
+          {offerOther && (
+            <div className="panel">
+              <h2 className="h3">{shipAhead ? 'Storing things over the summer too?' : 'Ordering things for the fall?'}</h2>
+              <p className="mt-1 text-sm text-stone-600">{shipAhead
+                ? 'Add summer storage: we pick up or you drop off before you leave, and it comes back at move-in.'
+                : 'Add Ship Ahead: ship Amazon, Target and Walmart orders to our warehouse, and we deliver them at move-in.'} Your details carry over.</p>
+              <Link href={`/book?campus=${campus.slug}&service=${otherService}&as=${o.booked_by === 'parent' ? 'parent' : 'student'}&also=1`} className="btn-outline btn-sm mt-3">
+                {shipAhead ? 'Add summer storage' : 'Add Ship Ahead'}
+              </Link>
+            </div>
           )}
           <div className="panel text-sm text-stone-600">
             <p>{shipAhead ? 'No damage coverage on Ship Ahead packages.' : `Coverage: $${(o.declared_value_cents / 100).toLocaleString()} declared value`}</p>

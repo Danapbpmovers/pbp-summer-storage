@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: 'Log in', robots: { index: false } }
 
 export default async function Login({ searchParams }: { searchParams: Promise<{ next?: string; confirmed?: string }> }) {
   const { next = '/app', confirmed } = await searchParams
-  if (await getSession()) redirect(next.startsWith('/') ? next : '/app')
+  if (await getSession()) redirect(next.startsWith('/') && !next.startsWith('//') ? next : '/app')
   return (
     <section className="wrap flex justify-center py-16">
       <div className="card w-full max-w-md">
