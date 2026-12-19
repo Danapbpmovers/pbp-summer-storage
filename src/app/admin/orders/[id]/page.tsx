@@ -1,23 +1,28 @@
+import { carrierStatusText } from '@/lib/shipahead'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { serverClient } from '@/lib/supabase/server'
-import { money, shortDay } from '@/lib/format'
+import { getSession, isManagerRole, serverClient } from '@/lib/supabase/server'
+import { chargeStatusText, money, shortDay } from '@/lib/format'
 import { orderStatusLabel, orderStatusSteps } from '@/lib/types'
 import { signPhotos } from '@/lib/photos'
-import { addCharge, receiveItem, refundCharge, updateOrder } from '../../actions'
+import { addCharge, receiveItem, refundCharge, updateOrder, waiveCharge } from '../../actions'
 
-export default async function AdminOrder({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params
+export default async function AdminOrder({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> }) {
+  const [{ id }, { error }, session] = await Promise.all([params, searchParams, getSession()])
+  const canWaive = isManagerRole(session?.profile?.role)
   const sb = (await serverClient())!
   const { data: o } = await sb.from('orders').select('*, campuses(name, short_name), profiles(email, phone, first_name, last_name, stripe_customer_id)').eq('id', id).maybeSingle()
   if (!o) notFound()
-  const [{ data: items }, { data: charges }, { data: appts }, { data: fees }] = await Promise.all([
+  const [{ data: items }, { data: charges }, { data: appts }, { data: fees }, { data: packages }] = await Promise.all([
     sb.from('order_items').select('*').eq('order_id', id).order('created_at'),
     sb.from('charges').select('*').eq('order_id', id).order('created_at'),
     sb.from('appointments').select('*, locations(name)').eq('order_id', id).order('created_at'),
     sb.from('fee_rules').select('code, name, amount_cents, unit').eq('campus_id', o.campus_id).eq('active', true).order('sort'),
+    o.service === 'ship_ahead'
+      ? sb.from('ship_packages').select('*').eq('order_id', id).order('received_at', { ascending: false })
+      : Promise.resolve({ data: [] as never[] }),
   ])
-  const photoUrls = await signPhotos(sb, 'intake-photos', (items ?? []).flatMap((it) => it.photos ?? []))
+  const photoUrls = await signPhotos(sb, 'intake-photos', [...(items ?? []).flatMap((it) => it.photos ?? []), ...(packages ?? []).flatMap((p) => p.photos ?? [])])
   const { count: claimCount } = await sb.from('claims').select('id', { count: 'exact', head: true }).eq('order_id', id)
   const acct = o.profiles as { email: string; phone: string; first_name: string; last_name: string; stripe_customer_id: string | null }
 
@@ -26,13 +31,42 @@ export default async function AdminOrder({ params }: { params: Promise<{ id: str
       <Link href="/admin/orders" className="text-sm font-semibold text-pbp-700">← Orders</Link>
       <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
         <h1 className="h2">#{o.order_number} · {o.student_first_name} {o.student_last_name}</h1>
-        <span className="badge bg-ink-900 px-3 py-1 text-sm text-white">{orderStatusLabel(o.status)}</span>
+        <span className="badge bg-ink-900 px-3 py-1 text-sm text-white">{orderStatusLabel(o.status, o.service)}</span>
       </div>
+      {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">{error}</p>}
       {!!claimCount && <p className="mt-2"><Link href="/admin/claims?status=all" className="badge bg-red-100 text-red-800">{claimCount} claim{claimCount > 1 ? 's' : ''} on this order</Link></p>}
-      <p className="mt-1 text-stone-600">{(o.campuses as { name: string }).name} · {o.service === 'storage' ? 'Summer storage' : 'Ship Ahead'} · booked by {o.booked_by} · account {acct.email} {acct.phone}</p>
+      <p className="mt-1 text-stone-600">{(o.campuses as { name: string }).name} · {o.service === 'storage' ? 'Summer storage' : 'Ship Ahead'}{o.ship_code ? <> · code <span className="font-mono font-semibold text-ink-900">{o.ship_code}</span></> : null}{o.service === 'ship_ahead' ? <> · {o.ship_tier ? o.ship_tier.replace('ship_ahead_tier_', 'tier ') : 'no tier'}, {o.ship_included ?? 0} included{o.liability_waiver_at ? ' · no-liability accepted' : ''}</> : null} · booked by {o.booked_by} · account {acct.email} {acct.phone}</p>
 
       <div className="mt-8 grid gap-6 lg:grid-cols-[1.6fr_1fr]">
         <div className="space-y-6">
+          {o.service === 'ship_ahead' && (
+            <section className="panel">
+              <h2 className="h3">Packages received ({(packages ?? []).filter((p) => !['expected', 'returned'].includes(p.status)).length}{o.ship_included != null ? ` of ${o.ship_included} included` : ''})</h2>
+              <div className="mt-3 overflow-x-auto">
+                <table className="tbl">
+                  <thead><tr><th>Received</th><th>Package</th><th>Shelf</th><th>Status</th></tr></thead>
+                  <tbody>
+                    {(packages ?? []).map((p) => (
+                      <tr key={p.id}>
+                        <td className="whitespace-nowrap">{p.received_at ? shortDay(p.received_at) : '—'}</td>
+                        <td><span className="capitalize">{p.size_class ?? '—'}</span>{p.weight_lbs ? `, ${p.weight_lbs} lb` : ''}
+                          {(p.retailer || p.description) && <span className="block text-xs text-stone-600">{[p.retailer, p.description].filter(Boolean).join(' · ')}</span>}
+                          {p.tracking && <span className="block font-mono text-xs text-stone-500">{p.tracking}</span>}
+                          {p.status === 'expected' && <span className="block text-xs text-stone-600">Entered by family{p.carrier_status ? ` · ${carrierStatusText(p)}` : ''}</span>}
+                          {p.matched_by === 'name' && <span className="block text-xs font-semibold text-red-700">Matched by name</span>}
+                          {p.note && <span className="block text-xs italic text-stone-600">{p.note}</span>}
+                          {!!p.photos?.length && <span className="mt-1 flex gap-1">{(p.photos as string[]).map((ph) => photoUrls[ph] && <a key={ph} href={photoUrls[ph]} target="_blank" rel="noreferrer"><img src={photoUrls[ph]} alt="Package" className="h-10 w-10 rounded object-cover" /></a>)}</span>}
+                        </td>
+                        <td className="font-mono text-xs">{p.shelf ?? '—'}</td>
+                        <td className="capitalize">{p.status.replace('_', ' ')}</td>
+                      </tr>
+                    ))}
+                    {!packages?.length && <tr><td colSpan={4} className="text-stone-500">No packages yet.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
           <section className="panel">
             <h2 className="h3">Items & intake</h2>
             <div className="mt-3 overflow-x-auto">
@@ -73,7 +107,7 @@ export default async function AdminOrder({ params }: { params: Promise<{ id: str
                 {(charges ?? []).map((c) => (
                   <tr key={c.id}>
                     <td>{c.description}<span className="block text-xs text-stone-500">{c.payment_method ?? '—'}{c.card_fee_cents ? ` · incl. ${money(c.card_fee_cents)} listed card price over ACH` : ''}</span></td>
-                    <td className="capitalize">{c.status}</td>
+                    <td>{chargeStatusText(c.status)}{c.status === 'void' && c.void_reason ? <span className="block text-xs text-stone-500">{c.void_reason}</span> : null}</td>
                     <td className="text-right">{money(c.amount_cents)}{c.refunded_cents ? <span className="block text-xs text-ok">−{money(c.refunded_cents)}</span> : null}</td>
                     <td>
                       {c.status === 'paid' && c.stripe_payment_intent_id && (
@@ -81,6 +115,13 @@ export default async function AdminOrder({ params }: { params: Promise<{ id: str
                           <input type="hidden" name="charge_id" value={c.id} />
                           <input name="amount" placeholder="$ all" className="input min-h-9 w-20 px-2 py-1" aria-label="Refund amount" />
                           <button className="btn-outline btn-sm">Refund</button>
+                        </form>
+                      )}
+                      {(c.status === 'open' || c.status === 'failed') && canWaive && (
+                        <form action={waiveCharge} className="flex gap-1">
+                          <input type="hidden" name="charge_id" value={c.id} />
+                          <input name="reason" required maxLength={200} placeholder="Reason (family sees it)" className="input min-h-9 w-44 px-2 py-1" aria-label="Reason for waiving" />
+                          <button className="btn-outline btn-sm">Waive</button>
                         </form>
                       )}
                     </td>
@@ -107,7 +148,7 @@ export default async function AdminOrder({ params }: { params: Promise<{ id: str
             <h2 className="h3">Status</h2>
             <input type="hidden" name="id" value={o.id} />
             <select name="status" defaultValue={o.status} className="input" aria-label="Order status">
-              {[...orderStatusSteps.map((x) => x.status), 'pending_payment', 'cancelled'].map((s) => <option key={s} value={s}>{orderStatusLabel(s)}</option>)}
+              {[...orderStatusSteps.map((x) => x.status), 'pending_payment', 'cancelled'].map((s) => <option key={s} value={s}>{orderStatusLabel(s, o.service)}</option>)}
             </select>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="delivery_hold" defaultChecked={o.delivery_hold} className="h-4 w-4 accent-ink-900" />Delivery hold (unpaid)</label>
             <label className="label" htmlFor="notes">Internal notes</label>

@@ -54,7 +54,7 @@ export default async function AdminCatalog({ searchParams }: { searchParams: Pro
         </section>
         <section className="panel h-fit">
           <h2 className="h3">Fees</h2>
-          {(fees ?? []).map((f) => <Row key={f.id} id={f.id} name={f.name} price={f.amount_cents} active={f.active} table="fee" />)}
+          {(fees ?? []).map((f) => <Row key={f.id} id={f.id} name={f.included_qty ? `${f.name} (includes ${f.included_qty})` : f.name} price={f.amount_cents} active={f.active} table="fee" />)}
         </section>
       </div>
     </>

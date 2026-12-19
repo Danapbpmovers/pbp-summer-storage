@@ -58,21 +58,25 @@ insert into public.locations (campus_id, type, name, address, sort) values
   ((select id from public.campuses where slug = 'boston-university'), 'warehouse', 'Warehouse', '100 Adams Road #4, Clinton, MA 01510', 8);
 end if; end $$;
 
-insert into public.fee_rules (campus_id, code, name, amount_cents, unit, note, sort) values
-  ((select id from public.campuses where slug = 'boston-university'), 'pickup_nonpeak', 'Pickup – non-peak dates', 10000, 'flat', 'Curbside pickup is free on peak move-out dates.', 0),
-  ((select id from public.campuses where slug = 'boston-university'), 'delivery_weekday', 'Delivery – weekday, non-peak', 10000, 'flat', null, 1),
-  ((select id from public.campuses where slug = 'boston-university'), 'delivery_saturday', 'Delivery – Saturday, non-peak', 12500, 'flat', null, 2),
-  ((select id from public.campuses where slug = 'boston-university'), 'delivery_sunday', 'Delivery – Sunday, non-peak', 15000, 'flat', null, 3),
-  ((select id from public.campuses where slug = 'boston-university'), 'delivery_evening', 'Evening delivery 5–7pm (additional)', 5999, 'flat', null, 4),
-  ((select id from public.campuses where slug = 'boston-university'), 'offcampus_delivery', 'Off-campus delivery, peak move-in, 9am–5pm', 9999, 'flat', null, 5),
-  ((select id from public.campuses where slug = 'boston-university'), 'ship_ahead', 'Ship Ahead – per item', 3999, 'per_item', 'Receiving, up to 1 month storage and weekday curbside delivery.', 6),
-  ((select id from public.campuses where slug = 'boston-university'), 'ship_ahead_oversize', 'Ship Ahead oversize – per item', 1500, 'per_item', 'Over 50 lb or larger than 20×20×20 in.', 7),
-  ((select id from public.campuses where slug = 'boston-university'), 'late_scheduling', 'Late scheduling', 3999, 'flat', null, 8),
-  ((select id from public.campuses where slug = 'boston-university'), 'missed_appointment', 'Missed appointment / rescheduling', 4999, 'flat', null, 9),
-  ((select id from public.campuses where slug = 'boston-university'), 'shrinkwrap', 'Shrinkwrap – per item', 799, 'per_item', null, 10),
-  ((select id from public.campuses where slug = 'boston-university'), 'unthawed_fridge', 'Unthawed fridge', 5000, 'per_item', null, 11),
-  ((select id from public.campuses where slug = 'boston-university'), 'overweight', 'Overweight box – per lb over 50 lb', 125, 'per_lb', 'Maximum box weight is 75 lb.', 12),
-  ((select id from public.campuses where slug = 'boston-university'), 'late_payment', 'Late payment', 2500, 'flat', 'Plus $5 per week overdue.', 13)
+insert into public.fee_rules (campus_id, code, name, amount_cents, unit, note, included_qty, sort) values
+  ((select id from public.campuses where slug = 'boston-university'), 'pickup_nonpeak', 'Pickup – non-peak dates', 10000, 'flat', 'Curbside pickup is free on peak move-out dates.', null, 0),
+  ((select id from public.campuses where slug = 'boston-university'), 'delivery_weekday', 'Delivery – weekday, non-peak', 10000, 'flat', null, null, 1),
+  ((select id from public.campuses where slug = 'boston-university'), 'delivery_saturday', 'Delivery – Saturday, non-peak', 12500, 'flat', null, null, 2),
+  ((select id from public.campuses where slug = 'boston-university'), 'delivery_sunday', 'Delivery – Sunday, non-peak', 15000, 'flat', null, null, 3),
+  ((select id from public.campuses where slug = 'boston-university'), 'delivery_evening', 'Evening delivery 5–7pm (additional)', 5999, 'flat', null, null, 4),
+  ((select id from public.campuses where slug = 'boston-university'), 'offcampus_delivery', 'Off-campus delivery, peak move-in, 9am–5pm', 9999, 'flat', null, null, 5),
+  ((select id from public.campuses where slug = 'boston-university'), 'ship_ahead_tier_10', 'Ship Ahead Starter – up to 10 packages', 24900, 'flat', 'Receiving, storage until move-in and curbside delivery.', 10, 6),
+  ((select id from public.campuses where slug = 'boston-university'), 'ship_ahead_tier_20', 'Ship Ahead Standard – up to 20 packages', 40000, 'flat', 'Receiving, storage until move-in and curbside delivery.', 20, 7),
+  ((select id from public.campuses where slug = 'boston-university'), 'ship_ahead_extra', 'Ship Ahead extra package – over your tier', 3999, 'per_item', 'Charged as each extra package arrives.', null, 8),
+  ((select id from public.campuses where slug = 'boston-university'), 'ship_ahead_oversize', 'Ship Ahead oversize package', 2500, 'per_item', 'Over 50 lb or longer than 36 in on any side.', null, 9),
+  ((select id from public.campuses where slug = 'boston-university'), 'ship_ahead_late', 'Ship Ahead late package – after the deadline', 1500, 'per_item', 'Arrives after the deadline, before your delivery.', null, 10),
+  ((select id from public.campuses where slug = 'boston-university'), 'ship_ahead_after_delivery', 'Ship Ahead package after delivery', 2500, 'per_item', 'Arrives after your delivery; goes out on the next delivery run.', null, 11),
+  ((select id from public.campuses where slug = 'boston-university'), 'late_scheduling', 'Late scheduling', 3999, 'flat', null, null, 12),
+  ((select id from public.campuses where slug = 'boston-university'), 'missed_appointment', 'Missed appointment / rescheduling', 4999, 'flat', null, null, 13),
+  ((select id from public.campuses where slug = 'boston-university'), 'shrinkwrap', 'Shrinkwrap – per item', 799, 'per_item', null, null, 14),
+  ((select id from public.campuses where slug = 'boston-university'), 'unthawed_fridge', 'Unthawed fridge', 5000, 'per_item', null, null, 15),
+  ((select id from public.campuses where slug = 'boston-university'), 'overweight', 'Overweight box – per lb over 50 lb', 125, 'per_lb', 'Maximum box weight is 75 lb.', null, 16),
+  ((select id from public.campuses where slug = 'boston-university'), 'late_payment', 'Late payment', 2500, 'flat', 'Plus $5 per week overdue.', null, 17)
 on conflict (campus_id, code) do nothing;
 
 insert into public.insurance_plans (campus_id, included_cents, addon_cents_per_100, max_per_box_cents, max_per_order_cents, claim_window_days) values
@@ -85,7 +89,7 @@ insert into public.calendar_windows (campus_id, key, label, starts_on, ends_on) 
   ((select id from public.campuses where slug = 'boston-university'), 'early_withdrawal_before', 'Mark "Early Withdrawal" if you need items back before', '2027-07-01', null),
   ((select id from public.campuses where slug = 'boston-university'), 'delivery_request_deadline', 'Fall delivery requests due (on campus)', '2027-08-02', null),
   ((select id from public.campuses where slug = 'boston-university'), 'offcampus_request_deadline', 'Fall delivery requests due (off campus)', '2027-08-05', null),
-  ((select id from public.campuses where slug = 'boston-university'), 'ship_ahead_arrival', 'Ship Ahead items must reach the warehouse by', '2027-08-05', null),
+  ((select id from public.campuses where slug = 'boston-university'), 'ship_ahead_arrival', 'Ship Ahead items must reach the warehouse by', '2027-08-10', null),
   ((select id from public.campuses where slug = 'boston-university'), 'fall_delivery_window', 'Fall storage delivery window', '2027-08-20', '2027-09-10'),
   ((select id from public.campuses where slug = 'boston-university'), 'peak_move_in', 'Peak move-in (free on-campus delivery 9am–5pm)', '2027-08-23', '2027-08-30')
 on conflict (campus_id, key) do nothing;

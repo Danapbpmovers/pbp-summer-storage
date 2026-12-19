@@ -1,23 +1,42 @@
 'use client'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { money } from '@/lib/format'
 import { browserClient } from '@/lib/supabase/browser'
 import Scanner from './Scanner'
+import ShipAheadReceive from './ShipAheadReceive'
+import ShipAheadDeliver from './ShipAheadDeliver'
+import { shrink } from './shrink'
 import { addUnbookedItem, attachPhoto, logException, lookup, markReceived, type CrewItem } from './actions'
+import { unwrap } from './result'
 
 // Phone-first intake screen for move-out stations and the warehouse.
 // Big targets, high contrast, one item at a time.
 
-async function shrink(file: File): Promise<Blob> {
-  const img = await createImageBitmap(file)
-  const scale = Math.min(1, 1600 / Math.max(img.width, img.height))
-  const c = document.createElement('canvas')
-  c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale)
-  c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
-  return new Promise((res) => c.toBlob((b) => res(b ?? file), 'image/jpeg', 0.8))
-}
+type Mode = 'items' | 'packages' | 'deliver'
+const MODES: [Mode, string, string][] = [['items', 'Storage items', 'Crew intake'], ['packages', 'Receive packages', 'Ship Ahead receiving'], ['deliver', 'Deliver', 'Ship Ahead delivery']]
 
 export default function CrewApp({ staffName }: { staffName: string }) {
+  const [mode, setMode] = useState<Mode>('items')
+  useEffect(() => { const m = localStorage.getItem('crew-mode'); if (m === 'packages' || m === 'deliver') setMode(m) }, [])
+  const choose = (m: Mode) => { setMode(m); localStorage.setItem('crew-mode', m) }
+  return (
+    <div className="mx-auto min-h-screen max-w-lg bg-white px-4 pb-28 pt-4 text-[17px] text-black">
+      <header className="mb-4 flex items-center justify-between">
+        <p className="text-xl font-black">{MODES.find((m) => m[0] === mode)![2]}</p>
+        <span className="text-sm text-stone-600">{staffName}</span>
+      </header>
+      <div className="mb-5 grid grid-cols-3 rounded-xl border-2 border-black p-1" role="tablist" aria-label="What you're doing">
+        {MODES.map(([k, label]) => (
+          <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => choose(k)}
+            className={`min-h-12 rounded-lg px-1 text-[15px] font-bold leading-tight ${mode === k ? 'bg-ink-900 text-white' : ''}`}>{label}</button>
+        ))}
+      </div>
+      {mode === 'items' ? <ItemIntake /> : mode === 'packages' ? <ShipAheadReceive /> : <ShipAheadDeliver />}
+    </div>
+  )
+}
+
+function ItemIntake() {
   const [scanning, setScanning] = useState(false)
   const [code, setCode] = useState('')
   const [item, setItem] = useState<CrewItem | null>(null)
@@ -30,7 +49,7 @@ export default function CrewApp({ staffName }: { staffName: string }) {
   const open = useCallback(async (raw: string) => {
     setScanning(false); setBusy(true); setMsg(null)
     try {
-      const r = await lookup(raw)
+      const r = await lookup(raw).then(unwrap)
       if (!r.ok) { setMsg({ kind: 'err', text: r.error }); setItem(null) }
       else {
         setItem(r.item)
@@ -50,7 +69,7 @@ export default function CrewApp({ staffName }: { staffName: string }) {
     if (!item) return
     setBusy(true); setMsg(null)
     try {
-      const r = await markReceived({ itemId: item.id, ...form })
+      const r = await markReceived({ itemId: item.id, ...form }).then(unwrap)
       setItem(r.item)
       setRecent((x) => [{ code: r.item.label_code, name: r.item.actual_name ?? r.item.name }, ...x].slice(0, 8))
       setMsg({ kind: 'ok', text: r.overweightCents ? `Received. Overweight fee ${money(r.overweightCents)} added.` : 'Received ✓' })
@@ -67,19 +86,14 @@ export default function CrewApp({ staffName }: { staffName: string }) {
       const path = `${item.order.id}/${item.id}/${Date.now()}.jpg`
       const { error } = await sb.storage.from('intake-photos').upload(path, await shrink(file), { contentType: 'image/jpeg' })
       if (error) throw new Error('Upload failed. Try again.')
-      setItem(await attachPhoto(item.id, path))
+      setItem(await attachPhoto(item.id, path).then(unwrap))
       setMsg({ kind: 'ok', text: 'Photo saved ✓' })
     } catch (e) { setMsg({ kind: 'err', text: (e as Error).message }) }
     setBusy(false)
   }
 
   return (
-    <div className="mx-auto min-h-screen max-w-lg bg-white px-4 pb-28 pt-4 text-[17px] text-black">
-      <header className="mb-4 flex items-center justify-between">
-        <p className="text-xl font-black">Crew intake</p>
-        <span className="text-sm text-stone-600">{staffName}</span>
-      </header>
-
+    <div>
       <button type="button" onClick={() => setScanning(true)} className="flex min-h-20 w-full items-center justify-center gap-3 rounded-2xl bg-ink-900 text-2xl font-black text-white active:bg-ink-800">
         <svg className="h-8 w-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10" /></svg>
         Scan label
@@ -132,7 +146,7 @@ export default function CrewApp({ staffName }: { staffName: string }) {
                 {item.fees.map((f) => {
                   const done = item.exceptions.includes(f.code)
                   return (
-                    <button key={f.code} type="button" disabled={busy || done} onClick={() => run(() => logException(item.id, f.code), `${f.name} added`)}
+                    <button key={f.code} type="button" disabled={busy || done} onClick={() => run(() => logException(item.id, f.code).then(unwrap), `${f.name} added`)}
                       className="min-h-14 rounded-xl border-2 border-black px-2 font-bold disabled:border-stone-300 disabled:text-stone-400">
                       {done ? '✓ ' : ''}{f.name.replace(/ – per item/, '')}<span className="block text-sm font-semibold">{money(f.amount_cents)}</span>
                     </button>
@@ -150,7 +164,7 @@ export default function CrewApp({ staffName }: { staffName: string }) {
                 <option value="">Choose item…</option>
                 {item.catalog.map((c) => <option key={c.id} value={c.id}>{c.name}: {money(c.price_cents)}</option>)}
               </select>
-              <button type="button" disabled={!addId || busy} onClick={() => run(() => addUnbookedItem(item.order.id, addId), 'Added. Write this new code on the item.')} className="min-h-14 w-full rounded-xl bg-ink-900 font-bold text-white disabled:opacity-40">Add to order & charge</button>
+              <button type="button" disabled={!addId || busy} onClick={() => run(() => addUnbookedItem(item.order.id, addId).then(unwrap), 'Added. Write this new code on the item.')} className="min-h-14 w-full rounded-xl bg-ink-900 font-bold text-white disabled:opacity-40">Add to order & charge</button>
               <p className="text-sm text-stone-600">Creates a new label code and an open charge on the student’s account.</p>
             </div>
           </details>

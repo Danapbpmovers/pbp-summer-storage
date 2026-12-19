@@ -8,6 +8,8 @@ import { inWindow } from './format'
 export interface CartInput {
   service: 'storage' | 'ship_ahead'
   items: Record<string, number> // catalog item id -> quantity
+  /** Ship Ahead tier (a fee rule code, e.g. ship_ahead_tier_20). Orders booked before tiers used the count instead. */
+  ship_tier?: string
   ship_ahead_count: number
   ship_ahead_oversize: number
   declared_value_cents: number // total coverage wanted, including the free amount
@@ -72,6 +74,19 @@ export function applyPaymentMethod(input: number | Quote, method: PayMethod, cfg
 
 const fee = (fees: FeeRule[], code: string) => fees.find((f) => f.code === code)
 
+/** Ship Ahead tiers, smallest first: fee rules coded ship_ahead_tier_* with a package count. */
+export function shipTiers(fees: FeeRule[]): (FeeRule & { included_qty: number })[] {
+  return fees
+    .filter((f): f is FeeRule & { included_qty: number } => f.code.startsWith('ship_ahead_tier_') && !!f.included_qty)
+    .sort((a, b) => a.included_qty - b.included_qty)
+}
+
+/** "Ship Ahead Standard – up to 20 packages" → "Standard". */
+export const tierShortName = (name: string) => name.replace(/^Ship Ahead\s+/i, '').split(/\s+[–-]\s+/)[0]
+
+/** Per-package Ship Ahead fees, in the order they're shown. */
+export const SHIP_AHEAD_FEES = ['ship_ahead_extra', 'ship_ahead_oversize', 'ship_ahead_late', 'ship_ahead_after_delivery'] as const
+
 export function coverageAddon(declared: number, included: number, centsPer100: number) {
   if (declared <= included) return 0
   return Math.ceil((declared - included) / 10000) * centsPer100
@@ -94,7 +109,13 @@ export function quote(data: CampusData, cart: CartInput, promo?: Promo | null): 
     if (isSupply) supplies.push(line)
     else { itemCount += qty; lines.push(line) }
   }
-  if (cart.service === 'ship_ahead') {
+  if (cart.service === 'ship_ahead' && cart.ship_tier) {
+    const tier = shipTiers(data.fees).find((t) => t.code === cart.ship_tier)
+    if (tier) {
+      itemCount += tier.included_qty!
+      lines.push({ label: tier.name, qty: 1, unit_cents: tier.amount_cents, total_cents: tier.amount_cents, kind: 'ship_ahead', ref: tier.code })
+    }
+  } else if (cart.service === 'ship_ahead') {
     const sa = fee(data.fees, 'ship_ahead')
     const count = Math.max(0, Math.min(99, Math.floor(cart.ship_ahead_count)))
     if (sa && count) {
@@ -108,9 +129,9 @@ export function quote(data: CampusData, cart: CartInput, promo?: Promo | null): 
 
   lines.push(...supplies)
 
-  // Coverage
-  const ins = data.insurance
-  let declared = Math.max(ins.included_cents, cart.declared_value_cents || 0)
+  // Coverage. Ship Ahead carries none: we take no liability for packages or their contents.
+  const ins = cart.service === 'ship_ahead' ? { ...data.insurance, included_cents: 0, addon_cents_per_100: 0, max_per_order_cents: null } : data.insurance
+  let declared = cart.service === 'ship_ahead' ? 0 : Math.max(ins.included_cents, cart.declared_value_cents || 0)
   let capped = false
   if (ins.max_per_order_cents && declared > ins.max_per_order_cents) {
     declared = ins.max_per_order_cents

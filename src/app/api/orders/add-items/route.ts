@@ -23,6 +23,7 @@ export async function POST(req: Request) {
   if (!access.canPay) return bad('You don’t have permission to add to this order.', 403)
 
   const { data: order } = await db.from('orders').select('id, order_number, customer_id, campus_id, service, status, quoted_cents').eq('id', access.order.id).single()
+  if (order?.service === 'ship_ahead') return bad('Ship Ahead orders don’t add packages here. Ship them to your address, or move up a tier on your order page.')
   if (!order || !ADDABLE_STATUSES.includes(order.status)) return bad('Items can’t be added to this order anymore. Please start a new booking or contact us.')
   const { data: campus } = await db.from('campuses').select('slug').eq('id', order.campus_id).single()
   const data = await getCampusData(campus!.slug)

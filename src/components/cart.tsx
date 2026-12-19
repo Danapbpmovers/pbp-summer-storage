@@ -95,8 +95,10 @@ export function PayMethodToggle({ method, setMethod, quote }: { method: PayMetho
   )
 }
 
-export function CartSummary({ quote, method, title = 'Your estimate', children, compact = false }: {
+export function CartSummary({ quote, method, title = 'Your estimate', children, compact = false, countLabel, emptyText = 'Add items to see your total.' }: {
   quote: Quote; method: PayMethod; title?: string; children?: React.ReactNode; compact?: boolean
+  /** Replaces the "N items" count in the header; null hides it. */
+  countLabel?: string | null; emptyText?: string
 }) {
   const pay = applyPaymentMethod(quote, method, payments)
   const visible = compact ? quote.lines.slice(-4) : quote.lines
@@ -104,11 +106,11 @@ export function CartSummary({ quote, method, title = 'Your estimate', children, 
     <div className="rounded-2xl border border-stone-200 bg-white shadow-sm" aria-live="polite">
       <div className="flex items-center justify-between border-b border-stone-100 px-5 py-4">
         <h2 className="font-bold text-ink-900">{title}</h2>
-        <span className="text-sm text-stone-500">{quote.item_count} item{quote.item_count === 1 ? '' : 's'}</span>
+        {countLabel !== null && <span className="text-sm text-stone-500">{countLabel ?? `${quote.item_count} item${quote.item_count === 1 ? '' : 's'}`}</span>}
       </div>
       <div className="px-5 py-3">
         {quote.lines.length === 0 ? (
-          <p className="py-4 text-sm text-stone-500">Add items to see your total.</p>
+          <p className="py-4 text-sm text-stone-500">{emptyText}</p>
         ) : (
           <ul className="space-y-2 text-sm">
             {compact && quote.lines.length > 4 && <li className="text-stone-500">+ {quote.lines.length - 4} more…</li>}

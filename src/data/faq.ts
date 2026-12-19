@@ -55,7 +55,8 @@ export function faqGroups(d: { deliveryDeadline: string; fallWindow: string; pea
       id: 'shipping', title: 'Shipping & Ship Ahead', items: [
         { q: 'Can you ship internationally?', a: `Yes. ${brand.ups ? 'We ship with UPS and handle' : 'We handle'} the customs forms for you.` },
         { q: 'What can’t I ship?', a: 'Hazardous materials and liquids.' },
-        { q: 'What is Ship Ahead?', a: 'Incoming students ship boxes to our warehouse before they arrive. We receive them, store them for up to a month and deliver when you get to campus. See the Ship Ahead page for the steps and deadline.' },
+        { q: 'What is Ship Ahead?', a: 'Incoming students and their families ship online orders and boxes to our warehouse before they arrive. We receive each package, text you when it arrives, store everything for up to a month and deliver when you get to campus. See the Ship Ahead page for the steps and deadline.' },
+        { q: 'How do I address Ship Ahead packages?', a: 'Booking gives your student a Ship Ahead code, like SA-48213. Put it in the name line after your student’s name, on every order, and ship to the warehouse address in your account. The code is how we match each package to your student.' },
       ],
     },
     {

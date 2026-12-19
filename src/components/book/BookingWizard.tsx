@@ -3,9 +3,9 @@ import Link from 'next/link'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { cardPrice, payments, priceText, referralSources } from '@/config/site'
 import { addDays, day, inWindow, money, shortDay, todayIso } from '@/lib/format'
-import { applyPaymentMethod, quote, type PayMethod, type Promo } from '@/lib/pricing'
+import { applyPaymentMethod, quote, SHIP_AHEAD_FEES, shipTiers, tierShortName, type PayMethod, type Promo } from '@/lib/pricing'
 import type { Campus, CampusData } from '@/lib/types'
-import { CartSummary, CoverageInput, ItemPicker, PayMethodToggle, Stepper } from '@/components/cart'
+import { CartSummary, CoverageInput, ItemPicker, PayMethodToggle } from '@/components/cart'
 
 export interface WizardState {
   campus: string
@@ -19,6 +19,8 @@ export interface WizardState {
   marketing_consent: boolean
   terms: boolean
   items: Record<string, number>
+  ship_tier: string
+  no_liability: boolean
   ship_ahead_count: number
   ship_ahead_oversize: number
   declared_value_cents: number
@@ -44,14 +46,15 @@ const blank = (campus: string, bookedBy: 'student' | 'parent', service: 'storage
   student: { first_name: '', last_name: '', email: '', phone: '', student_id: '', class_year: '' },
   parent: { name: '', email: '', phone: '' },
   password: '', referral_source: '', sms_consent: false, marketing_consent: false, terms: false,
-  items: {}, ship_ahead_count: 0, ship_ahead_oversize: 0, declared_value_cents: 30000,
+  items: {}, ship_tier: '', no_liability: false, ship_ahead_count: 0, ship_ahead_oversize: 0, declared_value_cents: 30000,
   dropoff_method: service === 'ship_ahead' ? 'undecided' : 'station', dropoff_location_id: '', dropoff_slot_id: '', dropoff_date: '', dropoff_window: '', dropoff_address: '',
   return_method: 'on_campus', return_hall: '', return_address: '', early_withdrawal: false,
   proxy_name: '', proxy_phone: '', notes: '', promo_code: '', pay_method: payments.defaultMethod,
 })
 
 const STORAGE_KEY = 'pss-booking-v1'
-const steps = ['School', 'You', 'Items', 'Coverage', 'Schedule', 'Review & pay'] as const
+const storageSteps = ['School', 'You', 'Items', 'Coverage', 'Schedule', 'Review & pay'] as const
+const shipAheadSteps = ['School', 'You', 'Packages', 'Liability', 'Delivery', 'Review & pay'] as const
 
 interface Props {
   campuses: Campus[]
@@ -85,7 +88,7 @@ export default function BookingWizard({ campuses, data, initial, signedIn, backe
       if (raw) {
         const saved = JSON.parse(raw) as { s: WizardState; step: number }
         if (saved.s.campus === initial.campus && Object.keys(initial.items).length === 0) {
-          setS((cur) => ({ ...cur, ...saved.s, password: '', booked_by: initial.as === 'parent' ? 'parent' : saved.s.booked_by }))
+          setS((cur) => ({ ...cur, ...saved.s, ship_tier: saved.s.ship_tier ?? '', no_liability: false, password: '', booked_by: initial.as === 'parent' ? 'parent' : saved.s.booked_by }))
           setStep(Math.min(saved.step, 4))
         }
       }
@@ -109,8 +112,11 @@ export default function BookingWizard({ campuses, data, initial, signedIn, backe
   const setStudent = (k: keyof WizardState['student'], v: string) => setS((cur) => ({ ...cur, student: { ...cur.student, [k]: v } }))
   const setParent = (k: keyof WizardState['parent'], v: string) => setS((cur) => ({ ...cur, parent: { ...cur.parent, [k]: v } }))
 
+  const steps = s.service === 'ship_ahead' ? shipAheadSteps : storageSteps
+  const tiers = shipTiers(data.fees)
+  const shipDeadline = data.calendar.find((c) => c.key === 'ship_ahead_arrival')
   const q = useMemo(() => quote(data, {
-    service: s.service, items: s.items, ship_ahead_count: s.ship_ahead_count, ship_ahead_oversize: s.ship_ahead_oversize,
+    service: s.service, items: s.items, ship_tier: s.ship_tier, ship_ahead_count: s.ship_ahead_count, ship_ahead_oversize: s.ship_ahead_oversize,
     declared_value_cents: s.declared_value_cents, dropoff_method: s.dropoff_method, dropoff_date: s.dropoff_date || null, return_method: s.return_method,
   }, promo), [data, s, promo])
 
@@ -138,9 +144,10 @@ export default function BookingWizard({ campuses, data, initial, signedIn, backe
       if (!s.terms) e.push('Please accept the terms to continue.')
     }
     if (i === 2) {
-      const stored = s.service === 'storage' ? q.item_count : s.ship_ahead_count
-      if (stored === 0) e.push(s.service === 'storage' ? 'Add at least one item.' : 'Enter how many items you’ll ship.')
+      if (s.service === 'storage' && q.item_count === 0) e.push('Add at least one item.')
+      if (s.service === 'ship_ahead' && !tiers.some((t) => t.code === s.ship_tier)) e.push('Choose a tier.')
     }
+    if (i === 3 && s.service === 'ship_ahead' && !s.no_liability) e.push('Please confirm you understand we aren’t liable for damage to packages.')
     if (i === 4 && s.service === 'storage') {
       if (s.dropoff_method === 'station') {
         if (!s.dropoff_location_id) e.push('Choose a station.')
@@ -175,7 +182,7 @@ export default function BookingWizard({ campuses, data, initial, signedIn, backe
   }
 
   async function submit() {
-    const e = [1, 2, 4].flatMap(validate)
+    const e = [1, 2, 3, 4].flatMap(validate)
     if (e.length) { setErrors(e); return }
     setSubmitting(true); setSubmitError('')
     try {
@@ -212,7 +219,7 @@ export default function BookingWizard({ campuses, data, initial, signedIn, backe
       <div className="grid gap-8 lg:grid-cols-[1fr_360px]">
         <div>
           <h1 ref={headingRef} tabIndex={-1} className="h2 outline-none focus-visible:outline-none">{[
-            'Where are you storing?', 'Who’s booking?', s.service === 'storage' ? 'What are you storing?' : 'What are you shipping ahead?', 'Protect your things', 'Drop-off and return', 'Review and pay',
+            s.service === 'storage' ? 'Where are you storing?' : 'Which school?', 'Who’s booking?', s.service === 'storage' ? 'What are you storing?' : 'What are you shipping ahead?', s.service === 'storage' ? 'Protect your things' : 'Damage to packages', s.service === 'storage' ? 'Drop-off and return' : 'Delivery at move-in', 'Review and pay',
           ][step]}</h1>
 
           {errors.length > 0 && (
@@ -307,11 +314,27 @@ export default function BookingWizard({ campuses, data, initial, signedIn, backe
                     <ItemPicker catalog={data.catalog} items={s.items} setQty={(id, n) => set('items', { ...s.items, [id]: n })} />
                   </>
                 ) : (
-                  <div className="panel max-w-lg space-y-5">
-                    <div className="flex items-center justify-between gap-4"><span className="font-semibold">Boxes / items you’ll ship to us</span><Stepper label="Ship Ahead items" value={s.ship_ahead_count} onChange={(v) => setS((c) => ({ ...c, ship_ahead_count: v, ship_ahead_oversize: Math.min(c.ship_ahead_oversize, v) }))} /></div>
-                    <div className="flex items-center justify-between gap-4"><span>Of those, over 50 lb or larger than 20×20×20 in</span><Stepper label="Oversize items" value={s.ship_ahead_oversize} onChange={(v) => set('ship_ahead_oversize', Math.min(v, s.ship_ahead_count))} /></div>
-                    <p className="hint">Items must reach the warehouse by {(() => { const w = data.calendar.find((c) => c.key === 'ship_ahead_arrival'); return w ? day(w.starts_on) : 'the posted deadline' })()}.</p>
-                  </div>
+                  <fieldset className="max-w-2xl">
+                    <legend className="text-stone-600">Choose by how many packages you expect. Every box, mailer or envelope with its own shipping label counts as one, and retailers often split one order into several. You can move up a tier later.</legend>
+                    <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                      {tiers.map((t) => (
+                        <label key={t.code} className={`cursor-pointer rounded-xl border p-4 ${s.ship_tier === t.code ? 'border-ink-900 bg-sand-50 ring-1 ring-ink-900' : 'border-stone-300 bg-white'}`}>
+                          <input type="radio" className="sr-only" name="tier" checked={s.ship_tier === t.code} onChange={() => set('ship_tier', t.code)} />
+                          <span className="block font-bold text-ink-900">{tierShortName(t.name)}</span>
+                          <span className="block text-sm text-stone-600">Up to {t.included_qty} packages</span>
+                          <span className="mt-3 block text-2xl font-extrabold text-ink-900">{money(cardPrice(t.amount_cents))}</span>
+                          <span className="block text-xs text-stone-500">{money(t.amount_cents)} with ACH discount</span>
+                        </label>
+                      ))}
+                    </div>
+                    {!tiers.length && <p className="mt-4 text-stone-600">Ship Ahead tiers aren’t set up for this school yet.</p>}
+                    <ul className="mt-5 space-y-1 text-sm text-stone-600">
+                      {SHIP_AHEAD_FEES.map((code) => data.fees.find((f) => f.code === code)).filter((f) => !!f).map((f) => (
+                        <li key={f.code}>• {f.name.replace(/^Ship Ahead\s+/i, '').replace(/^./, (c) => c.toUpperCase())}: {priceText(f.amount_cents)} each.{f.note ? ` ${f.note}` : ''}</li>
+                      ))}
+                      <li>• Packages must reach the warehouse by {shipDeadline ? day(shipDeadline.starts_on) : 'the posted deadline'}. Delivery is curbside at move-in.</li>
+                    </ul>
+                  </fieldset>
                 )}
                 {data.catalog.some((c) => c.category === 'supplies') && s.service === 'ship_ahead' && (
                   <ItemPicker catalog={data.catalog.filter((c) => c.category === 'supplies')} items={s.items} setQty={(id, n) => set('items', { ...s.items, [id]: n })} />
@@ -319,7 +342,15 @@ export default function BookingWizard({ campuses, data, initial, signedIn, backe
               </div>
             )}
 
-            {step === 3 && (
+            {step === 3 && s.service === 'ship_ahead' && (
+              <div className="panel max-w-xl space-y-4">
+                <p className="text-stone-700">Ship Ahead has no declared-value coverage. We don’t open your packages, and <strong>we aren’t liable for damage to packages or their contents</strong>, before or after delivery.</p>
+                <p className="text-stone-700">We photograph every package as it arrives, so if something comes damaged you have what you need to file a claim with the retailer or carrier. See the <Link href="/terms#ship-ahead" target="_blank" className="font-semibold text-pbp-700 underline">Ship Ahead terms</Link>.</p>
+                <Check id="noliab" checked={s.no_liability} onChange={(v) => set('no_liability', v)}>I understand PackStoreShip isn’t liable for damage to Ship Ahead packages or their contents.</Check>
+              </div>
+            )}
+
+            {step === 3 && s.service === 'storage' && (
               <div className="space-y-6">
                 <div className="panel max-w-xl">
                   <p className="text-stone-700">Every order includes <strong>${data.insurance.included_cents / 100}</strong> of declared-value coverage. Add more at ${priceText(data.insurance.addon_cents_per_100)} per $100{data.insurance.max_per_box_cents ? `, up to $${data.insurance.max_per_box_cents / 100} per box and $${(data.insurance.max_per_order_cents ?? 0) / 100} per order` : ''}.</p>
@@ -413,8 +444,8 @@ export default function BookingWizard({ campuses, data, initial, signedIn, backe
                   <legend className="h3 mb-3">{s.service === 'storage' ? 'Fall return' : 'Delivery when you arrive'}</legend>
                   <div className="grid gap-3 sm:grid-cols-2">
                     {([
-                      ['on_campus', 'On campus', 'Pick up at a Move-In Station near your hall. Free during peak move-in.'],
-                      ['off_campus', 'Off-campus address', `Delivered 9am–5pm${(() => { const f = data.fees.find((x) => x.code === 'offcampus_delivery'); return f ? `, ${priceText(f.amount_cents)}` : '' })()}.`],
+                      ['on_campus', 'On campus', s.service === 'ship_ahead' ? 'Curbside outside your residence hall during move-in. Included in your tier.' : 'Pick up at a Move-In Station near your hall. Free during peak move-in.'],
+                      ...(s.service === 'ship_ahead' ? [] : [['off_campus', 'Off-campus address', `Delivered 9am–5pm${(() => { const f = data.fees.find((x) => x.code === 'offcampus_delivery'); return f ? `, ${priceText(f.amount_cents)}` : '' })()}.`]] as const),
                       ...(s.service === 'storage' ? [['ship', 'Ship it to me', 'Not coming back? Billed at the actual shipping cost.'], ['extended', 'Keep it stored', 'Studying abroad or need longer storage.']] as const : []),
                     ] as const).map(([v, t, b]) => (
                       <label key={v} className={`cursor-pointer rounded-xl border p-4 ${s.return_method === v ? 'border-ink-900 bg-sand-50 ring-1 ring-ink-900' : 'border-stone-300 bg-white'}`}>
@@ -430,14 +461,15 @@ export default function BookingWizard({ campuses, data, initial, signedIn, backe
                   )}
                 </fieldset>
 
-                <fieldset>
+                {s.service === 'storage' && <fieldset>
                   <legend className="h3 mb-1">Someone else dropping off or picking up?</legend>
                   <p className="mb-3 text-sm text-stone-600">Optional. We’ll release items to this person.</p>
                   <div className="grid max-w-xl gap-4 sm:grid-cols-2">
                     <Field id="proxy-name" label="Name" value={s.proxy_name} onChange={(v) => set('proxy_name', v)} />
                     <Field id="proxy-phone" label="Phone" type="tel" value={s.proxy_phone} onChange={(v) => set('proxy_phone', v)} />
                   </div>
-                </fieldset>
+                </fieldset>}
+                {s.service === 'ship_ahead' && <p className="max-w-xl text-sm text-stone-600">You’ll pick a 2-hour delivery window and who meets the truck in your account, from {(() => { const w = data.calendar.find((c) => c.key === 'ship_ahead_delivery_booking'); return w ? day(w.starts_on, { month: 'long', day: 'numeric' }) : 'July 1' })()}.</p>}
 
                 <div className="max-w-xl">
                   <label htmlFor="notes" className="label">Notes for our team (optional)</label>
@@ -451,10 +483,19 @@ export default function BookingWizard({ campuses, data, initial, signedIn, backe
                 <dl className="grid gap-4 sm:grid-cols-2">
                   <Summary t="School & service" v={`${data.campus.name} · ${s.service === 'storage' ? 'Summer storage' : 'Ship Ahead'}`} onEdit={() => setStep(0)} />
                   <Summary t="Student" v={`${s.student.first_name} ${s.student.last_name} · ${s.student.email}`} onEdit={() => setStep(1)} />
-                  <Summary t="Items" v={`${q.item_count} item${q.item_count === 1 ? '' : 's'}`} onEdit={() => setStep(2)} />
-                  <Summary t="Coverage" v={`$${(q.coverage.declared_cents / 100).toLocaleString()} declared value`} onEdit={() => setStep(3)} />
+                  {s.service === 'ship_ahead' ? (
+                    <>
+                      <Summary t="Tier" v={(() => { const t = tiers.find((x) => x.code === s.ship_tier); return t ? `${tierShortName(t.name)} · up to ${t.included_qty} packages` : 'Not chosen' })()} onEdit={() => setStep(2)} />
+                      <Summary t="Liability" v="No coverage for damage to packages" onEdit={() => setStep(3)} />
+                    </>
+                  ) : (
+                    <>
+                      <Summary t="Items" v={`${q.item_count} item${q.item_count === 1 ? '' : 's'}`} onEdit={() => setStep(2)} />
+                      <Summary t="Coverage" v={`$${(q.coverage.declared_cents / 100).toLocaleString()} declared value`} onEdit={() => setStep(3)} />
+                    </>
+                  )}
                   {s.service === 'storage' && <Summary t="Drop-off" v={s.dropoff_method === 'station' ? `${stations.find((l) => l.id === s.dropoff_location_id)?.name ?? 'Station'} · ${s.dropoff_date ? shortDay(s.dropoff_date) : 'day TBD'}` : `Curbside · ${s.dropoff_date ? shortDay(s.dropoff_date) : ''} ${s.dropoff_window}`} onEdit={() => setStep(4)} />}
-                  <Summary t="Return" v={{ on_campus: `On campus${s.return_hall ? ` · ${s.return_hall}` : ' · hall TBD'}`, off_campus: `Off campus${s.return_address ? ` · ${s.return_address}` : ' · address TBD'}`, ship: `Ship to ${s.return_address}`, extended: 'Extended storage', undecided: 'Decide later' }[s.return_method]} onEdit={() => setStep(4)} />
+                  <Summary t={s.service === 'ship_ahead' ? 'Delivery' : 'Return'} v={{ on_campus: `On campus${s.return_hall ? ` · ${s.return_hall}` : ' · hall TBD'}`, off_campus: `Off campus${s.return_address ? ` · ${s.return_address}` : ' · address TBD'}`, ship: `Ship to ${s.return_address}`, extended: 'Extended storage', undecided: 'Decide later' }[s.return_method]} onEdit={() => setStep(4)} />
                 </dl>
 
                 <div className="panel max-w-xl">
@@ -470,9 +511,15 @@ export default function BookingWizard({ campuses, data, initial, signedIn, backe
                   <PayMethodToggle method={s.pay_method} setMethod={(m) => set('pay_method', m)} quote={q} />
                 </div>
 
+                {s.service === 'ship_ahead' ? (
+                  <p className="max-w-xl text-sm text-stone-600">
+                    We’ll save your payment method with Stripe. Packages over your tier, oversize packages and packages that arrive after the deadline are charged to it at the prices above. We email you each time, and each charge is itemized in your account.
+                  </p>
+                ) : (
                 <p className="max-w-xl text-sm text-stone-600">
                   We’ll save your payment method with Stripe. If our crew logs different or extra items at drop-off, or fees apply (overweight boxes, unthawed fridges, delivery, shipping, extended storage, late payment), the difference is charged to it and itemized in your account.
                 </p>
+                )}
 
                 {!backendReady && (
                   <p className="max-w-xl rounded-xl border border-gold-500/40 bg-gold-100 px-4 py-3 text-sm text-ink-900">Online booking isn’t connected yet on this preview site. Your cart is saved in this browser.</p>
@@ -496,7 +543,8 @@ export default function BookingWizard({ campuses, data, initial, signedIn, backe
         </div>
 
         <aside className="hidden lg:sticky lg:top-24 lg:block lg:self-start">
-          <CartSummary quote={q} method={s.pay_method} title={`${data.campus.short_name} ${s.service === 'storage' ? 'storage' : 'Ship Ahead'}`} />
+          <CartSummary quote={q} method={s.pay_method} title={`${data.campus.short_name} ${s.service === 'storage' ? 'storage' : 'Ship Ahead'}`}
+            {...(s.service === 'ship_ahead' ? { countLabel: null, emptyText: 'Choose a tier to see your total.' } : {})} />
           <p className="mt-3 text-center text-xs text-stone-500">Your progress is saved on this device.</p>
         </aside>
       </div>

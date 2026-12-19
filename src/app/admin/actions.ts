@@ -1,11 +1,16 @@
 'use server'
 import { revalidatePath } from 'next/cache'
+import { redirect } from 'next/navigation'
 import { payments } from '@/config/site'
 import { getSession, isManagerRole, isStaffRole, serverClient, adminClient } from '@/lib/supabase/server'
 import { stripe } from '@/lib/stripe'
+import { chargeSavedMethod } from '@/lib/billing'
 import { sendEmail } from '@/lib/notify'
 import { money } from '@/lib/format'
 import { receive } from '@/lib/intake'
+import { normalizeShipCode } from '@/lib/shipahead'
+import { afterPackageMatched } from '@/lib/packages'
+import { emailOwner, LIVE_APPT, textDelivery } from '@/lib/delivery'
 
 async function staff(manager = false) {
   const [sb, session] = await Promise.all([serverClient(), getSession()])
@@ -82,26 +87,8 @@ export async function addCharge(fd: FormData) {
   const { data: charge } = await db.from('charges').insert({ order_id: orderId, customer_id: order.customer_id, description, amount_cents: actual, fee_code: String(fd.get('fee_code') || '') || null, status: 'open', payment_method: 'ach', created_by: session.userId }).select('id').single()
   await audit(session.userId, 'charge_add', 'charges', charge!.id, { orderId, actual, description })
 
-  const { data: prof } = await db.from('profiles').select('email, stripe_customer_id').eq('id', order.customer_id).single()
-  if (fd.get('charge_now') === 'on' && stripe && prof?.stripe_customer_id) {
-    // Use the most recent saved payment method; apply dual pricing for cards.
-    const pms = await stripe.paymentMethods.list({ customer: prof.stripe_customer_id, limit: 1 })
-    const pm = pms.data[0]
-    if (pm) {
-      const isCard = pm.type === 'card'
-      const amount = isCard ? Math.round(actual * (1 + payments.cardFeePercent / 100)) : actual
-      await db.from('charges').update({ amount_cents: amount, card_fee_cents: amount - actual, payment_method: isCard ? 'card' : 'ach', status: 'processing' }).eq('id', charge!.id)
-      try {
-        const pi = await stripe.paymentIntents.create({
-          amount, currency: 'usd', customer: prof.stripe_customer_id, payment_method: pm.id, off_session: true, confirm: true,
-          description: `Order #${order.order_number}: ${description}`, metadata: { order_id: orderId, charge_id: charge!.id, source: 'staff' },
-        }, { idempotencyKey: `staff-charge-${charge!.id}` })
-        await db.from('charges').update({ stripe_payment_intent_id: pi.id }).eq('id', charge!.id)
-      } catch {
-        await db.from('charges').update({ status: 'failed' }).eq('id', charge!.id)
-      }
-    }
-  }
+  const { data: prof } = await db.from('profiles').select('email').eq('id', order.customer_id).single()
+  if (fd.get('charge_now') === 'on') await chargeSavedMethod(db, charge!.id, 'staff')
   if (prof?.email) await sendEmail(db, { customerId: order.customer_id, orderId, template: 'charge_added', to: prof.email, subject: `Order #${order.order_number}: ${description}`, body: `A charge was added to your order: ${description}, ${money(Math.round(actual * (1 + payments.cardFeePercent / 100)))} (${money(actual)} with the ACH discount when you pay by bank).\n\nSee details and pay in your account.` })
   revalidatePath(`/admin/orders/${orderId}`)
 }
@@ -115,6 +102,27 @@ export async function refundCharge(fd: FormData) {
   await stripe.refunds.create({ payment_intent: ch.stripe_payment_intent_id, amount }, { idempotencyKey: `refund-${ch.id}-${ch.refunded_cents}-${amount}` })
   await audit(session.userId, 'refund', 'charges', ch.id, { amount })
   revalidatePath(`/admin/orders/${ch.order_id}`)
+}
+
+/** Manager waives an open or failed fee: it won't be charged, and the family is told why. */
+export async function waiveCharge(fd: FormData) {
+  const { session } = await staff(true)
+  const db = adminClient()!
+  const id = String(fd.get('charge_id'))
+  const reason = String(fd.get('reason') ?? '').trim().slice(0, 200)
+  const { data: ch } = await db.from('charges').select('order_id').eq('id', id).maybeSingle()
+  const back = (msg: string) => redirect(`/admin/orders/${ch?.order_id ?? ''}?error=${encodeURIComponent(msg)}`)
+  if (!ch) return back('Charge not found.')
+  if (!reason) return back('Give a reason for waiving the fee. The family sees it.')
+  // Only while unpaid: the daily charge job and the family's Pay button both need an open charge.
+  const { data: done } = await db.from('charges').update({ status: 'void', void_reason: reason, voided_at: new Date().toISOString(), voided_by: session.userId })
+    .eq('id', id).in('status', ['open', 'failed']).select('order_id, customer_id, description, amount_cents, orders(order_number)').maybeSingle()
+  if (!done) return back('That charge is no longer unpaid, so it can’t be waived. Refund it instead.')
+  await audit(session.userId, 'charge_waive', 'charges', id, { reason, amount: done.amount_cents })
+  const { data: prof } = await db.from('profiles').select('email').eq('id', done.customer_id).single()
+  const orderNumber = (done.orders as unknown as { order_number: number } | null)?.order_number
+  if (prof?.email) await sendEmail(db, { customerId: done.customer_id, orderId: done.order_id, template: 'charge_waived', to: prof.email, subject: `Order #${orderNumber}: fee removed`, body: `We removed this fee from your order: ${done.description}, ${money(done.amount_cents)}.\n\nReason: ${reason}\n\nYou won’t be charged for it.` })
+  revalidatePath(`/admin/orders/${done.order_id}`)
 }
 
 /** Intake from the admin order page. Same rules as /crew (overweight fee added automatically). */
@@ -184,4 +192,83 @@ export async function togglePromo(fd: FormData) {
   await sb.from('promo_codes').update({ active }).eq('id', id)
   await audit(session.userId, active ? 'promo_enable' : 'promo_disable', 'promo_codes', id, {})
   revalidatePath('/admin/promos')
+}
+
+// ---------------------------------------------------------------- Ship Ahead packages
+/** Office matches an unmatched package to a Ship Ahead order by its code. */
+export async function matchPackage(fd: FormData) {
+  const { sb, session } = await staff()
+  const id = String(fd.get('package_id'))
+  const code = normalizeShipCode(String(fd.get('code') ?? ''))
+  // Typos are common here: show the message on the page rather than an error screen.
+  const back = (msg: string) => redirect(`/admin/packages?error=${encodeURIComponent(msg)}`)
+  if (!code) back('Enter a Ship Ahead code, like SA-48213.')
+  const { data: order } = await sb.from('orders').select('id, campus_id').eq('ship_code', code).maybeSingle()
+  if (!order) return back(`No order with code ${code}. Check the code and try again.`)
+  const { data: pkg } = await sb.from('ship_packages').update({
+    order_id: order.id, campus_id: order.campus_id, status: 'received', matched_by: 'office', matched_at: new Date().toISOString(), matched_by_staff: session.userId,
+  }).eq('id', id).eq('status', 'unmatched').select('weight_lbs, size_class').maybeSingle()
+  if (!pkg) return back('That package was already matched or returned.')
+  await audit(session.userId, 'package_match', 'ship_packages', id, { code })
+  const db = adminClient()
+  if (db) {
+    await afterPackageMatched(db, order.id, id, pkg)
+  }
+  revalidatePath('/admin/packages')
+}
+
+/** Office marks an unmatched package returned to the sender. */
+export async function returnPackage(fd: FormData) {
+  const { sb, session } = await staff()
+  const id = String(fd.get('package_id'))
+  await sb.from('ship_packages').update({ status: 'returned', note: String(fd.get('note') ?? '').slice(0, 500) || 'Returned to sender' }).eq('id', id).eq('status', 'unmatched')
+  await audit(session.userId, 'package_return', 'ship_packages', id, {})
+  revalidatePath('/admin/packages')
+}
+
+/** Office assigns a Ship Ahead delivery stop to a truck. */
+export async function setTruck(fd: FormData) {
+  const { sb } = await staff()
+  const truck = String(fd.get('truck') ?? '').trim().slice(0, 20) || null
+  await sb.from('appointments').update({ truck }).eq('id', String(fd.get('appt_id')))
+  revalidatePath('/admin/ship-ahead/delivery')
+}
+
+/**
+ * Manager texts every open stop on a delivery day (optionally one window or truck): "running 30 minutes late".
+ * Goes to the person meeting the truck and to the family, like the crew's own delivery texts.
+ */
+export async function textStops(fd: FormData) {
+  const { sb, session } = await staff(true)
+  const db = adminClient()!
+  const date = String(fd.get('date') ?? '')
+  const truck = String(fd.get('truck') ?? '') || null
+  const windowLabel = String(fd.get('window') ?? '') || null
+  const message = String(fd.get('message') ?? '').replace(/\s+/g, ' ').trim()
+  const alsoEmail = fd.get('email') === 'on'
+  const qs = new URLSearchParams({ date, ...(truck ? { truck } : {}) })
+  const back = (extra: Record<string, string>) => redirect(`/admin/ship-ahead/delivery?${new URLSearchParams({ ...Object.fromEntries(qs), ...extra })}`)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return back({ error: 'Pick a delivery day.' })
+  if (message.length < 5) return back({ error: 'Write the message to send.' })
+  if (message.length > 300) return back({ error: 'Keep the message under 300 characters.' })
+
+  // A second click on the same message within a few minutes is almost always a double send.
+  const { data: recent } = await db.from('audit_events').select('detail').eq('action', 'delivery_bulk_text').gte('created_at', new Date(Date.now() - 5 * 60_000).toISOString())
+  if ((recent ?? []).some((r) => (r.detail as { date?: string; message?: string })?.date === date && (r.detail as { message?: string })?.message === message)) {
+    return back({ error: 'That message already went to these stops in the last 5 minutes.' })
+  }
+
+  const { data: slots } = await sb.from('slots').select('id, window_label').eq('service', 'ship_ahead').eq('date', date)
+  const slotIds = (slots ?? []).filter((x) => !windowLabel || x.window_label === windowLabel).map((x) => x.id)
+  let q = db.from('appointments').select('id, order_id, date, window_label, hall, contact_name, contact_phone, contact_sms_ok').in('slot_id', slotIds.length ? slotIds : ['00000000-0000-0000-0000-000000000000']).in('status', LIVE_APPT)
+  if (truck) q = q.eq('truck', truck)
+  const { data: appts } = await q
+  if (!appts?.length) return back({ error: 'No open stops match. Delivered and missed stops aren’t texted.' })
+
+  await audit(session.userId, 'delivery_bulk_text', 'delivery_day', date, { date, truck, window: windowLabel, message, stops: appts.length, email: alsoEmail })
+  for (const a of appts) {
+    await textDelivery(db, a, 'ship_ahead_bulk', `PackStoreShip: ${message}`)
+    if (alsoEmail) await emailOwner(db, a.order_id, 'ship_ahead_bulk', 'About your Ship Ahead delivery', message)
+  }
+  return back({ sent: String(appts.length) })
 }

@@ -8,7 +8,7 @@ import { isSupabaseConfigured } from '@/lib/supabase/env'
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Staff', robots: { index: false } }
 
-const nav = [['/admin', 'Overview'], ['/admin/orders', 'Orders'], ['/admin/claims', 'Claims'], ['/admin/catalog', 'Prices'], ['/admin/promos', 'Promo codes'], ['/admin/calendar', 'Dates & capacity'], ['/crew', 'Crew mode']]
+const nav = [['/admin', 'Overview'], ['/admin/orders', 'Orders'], ['/admin/ship-ahead', 'Ship Ahead'], ['/admin/packages', 'Ship Ahead packages'], ['/admin/claims', 'Claims'], ['/admin/catalog', 'Prices'], ['/admin/promos', 'Promo codes'], ['/admin/calendar', 'Dates & capacity'], ['/crew', 'Crew mode']]
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   if (!isSupabaseConfigured) return <div className="wrap py-16"><h1 className="h2">Connect Supabase to use staff tools.</h1></div>
@@ -17,7 +17,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   if (!isStaffRole(session.profile?.role)) redirect('/app')
   return (
     <div className="min-h-screen bg-sand-50">
-      <header className="border-b border-stone-200 bg-white">
+      <header className="no-print border-b border-stone-200 bg-white">
         <div className="wrap flex flex-wrap items-center justify-between gap-3 py-3">
           <Wordmark />
           <nav className="flex flex-wrap gap-1 text-sm" aria-label="Staff">
