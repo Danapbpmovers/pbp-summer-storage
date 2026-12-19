@@ -1,5 +1,6 @@
 'use server'
 import { revalidatePath } from 'next/cache'
+import { redirect } from 'next/navigation'
 import { payments } from '@/config/site'
 import { getSession, isManagerRole, isStaffRole, serverClient, adminClient } from '@/lib/supabase/server'
 import { stripe } from '@/lib/stripe'
@@ -177,13 +178,15 @@ export async function matchPackage(fd: FormData) {
   const { sb, session } = await staff()
   const id = String(fd.get('package_id'))
   const code = normalizeShipCode(String(fd.get('code') ?? ''))
-  if (!code) throw new Error('Enter a Ship Ahead code, like SA-48213.')
+  // Typos are common here: show the message on the page rather than an error screen.
+  const back = (msg: string) => redirect(`/admin/packages?error=${encodeURIComponent(msg)}`)
+  if (!code) back('Enter a Ship Ahead code, like SA-48213.')
   const { data: order } = await sb.from('orders').select('id, campus_id').eq('ship_code', code).maybeSingle()
-  if (!order) throw new Error(`No order with code ${code}.`)
+  if (!order) return back(`No order with code ${code}. Check the code and try again.`)
   const { data: pkg } = await sb.from('ship_packages').update({
     order_id: order.id, campus_id: order.campus_id, status: 'received', matched_by: 'office', matched_at: new Date().toISOString(), matched_by_staff: session.userId,
   }).eq('id', id).eq('status', 'unmatched').select('weight_lbs, size_class').maybeSingle()
-  if (!pkg) throw new Error('That package is no longer unmatched.')
+  if (!pkg) return back('That package was already matched or returned.')
   await audit(session.userId, 'package_match', 'ship_packages', id, { code })
   const db = adminClient()
   if (db) {

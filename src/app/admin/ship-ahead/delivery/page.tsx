@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { serverClient } from '@/lib/supabase/server'
-import { todayIso } from '@/lib/format'
+import { phoneText, todayIso, windowStartHour } from '@/lib/format'
 import { setTruck } from '../../actions'
 import PrintButton from './PrintButton'
 
@@ -8,8 +8,6 @@ import PrintButton from './PrintButton'
 // spots for pulling carts, and flags for anything that will hold a stop up.
 
 const dayLabel = (ymd: string) => new Date(`${ymd}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
-const startHour = (w: string | null) => { const m = (w ?? '').match(/^(\d+)(am|pm)/); return m ? (Number(m[1]) % 12) + (m[2] === 'pm' ? 12 : 0) : 99 }
-
 export default async function DeliveryLists({ searchParams }: { searchParams: Promise<{ date?: string; truck?: string }> }) {
   const sp = await searchParams
   const sb = (await serverClient())!
@@ -36,8 +34,8 @@ export default async function DeliveryLists({ searchParams }: { searchParams: Pr
       big: mine.filter((p) => p.status !== 'expected' && (p.size_class === 'large' || p.size_class === 'oversize')).length,
       shelves: [...new Set(mine.filter((p) => p.status === 'received' || p.status === 'on_truck').map((p) => p.shelf).filter(Boolean))].sort() as string[],
     }
-  }).sort((x, y) => startHour(x.window_label) - startHour(y.window_label) || (x.hall ?? '~').localeCompare(y.hall ?? '~'))
-  const windows = [...new Set(daySlots.sort((a, b) => startHour(a.window_label) - startHour(b.window_label)).map((s) => s.window_label))]
+  }).sort((x, y) => windowStartHour(x.window_label) - windowStartHour(y.window_label) || (x.hall ?? '~').localeCompare(y.hall ?? '~'))
+  const windows = [...new Set(daySlots.sort((a, b) => windowStartHour(a.window_label) - windowStartHour(b.window_label)).map((s) => s.window_label))]
   const total = stops.reduce((n, s) => n + s.onShelf + s.onTruck, 0)
 
   return (
@@ -65,7 +63,7 @@ export default async function DeliveryLists({ searchParams }: { searchParams: Pr
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <h2 className="h3 text-xl">{dayLabel(date)}{sp.truck ? ` · ${sp.truck}` : ''}</h2>
-              <p className="text-stone-600">{stops.length} stops · {total} packages</p>
+              <p className="text-stone-600">{stops.length} stop{stops.length === 1 ? '' : 's'} · {total} packages</p>
             </div>
             <PrintButton />
           </div>
@@ -74,7 +72,7 @@ export default async function DeliveryLists({ searchParams }: { searchParams: Pr
             const slot = daySlots.find((s) => s.window_label === w)
             return (
               <div key={w} className="mt-6 break-inside-avoid">
-                <h3 className="font-bold text-ink-900">{w} <span className="font-normal text-stone-500">· {here.length} stops{slot ? ` (${slot.booked}/${slot.capacity} booked)` : ''}</span></h3>
+                <h3 className="font-bold text-ink-900">{w} <span className="font-normal text-stone-500">· {here.length} stop{here.length === 1 ? '' : 's'}{slot ? ` (${slot.booked}/${slot.capacity} booked)` : ''}</span></h3>
                 {!here.length ? <p className="text-sm text-stone-500">No stops.</p> : (
                   <div className="mt-2 overflow-x-auto rounded-xl border border-stone-200 bg-white">
                     <table className="tbl">
@@ -85,9 +83,9 @@ export default async function DeliveryLists({ searchParams }: { searchParams: Pr
                             <td className={s.hall ? 'font-semibold' : 'font-semibold text-red-700'}>{s.hall ?? 'No hall'}</td>
                             <td className="font-mono text-xs">{s.o.ship_code}</td>
                             <td><Link href={`/admin/orders/${s.order_id}`} className="font-semibold text-pbp-700">{s.o.student_first_name} {s.o.student_last_name}</Link></td>
-                            <td className="text-right">{s.onShelf + s.onTruck}{s.big ? <span className="block text-xs text-stone-500">{s.big} large</span> : null}</td>
+                            <td className="text-right">{s.onShelf + s.onTruck}{s.big ? <span className="block text-xs text-stone-500">{s.big} large or oversize</span> : null}</td>
                             <td className="font-mono text-xs">{s.shelves.join(' ') || '—'}</td>
-                            <td className="text-sm">{s.contact_name}<span className="block text-xs text-stone-500">{s.contact_phone}</span></td>
+                            <td className="text-sm">{s.contact_name}<span className="block text-xs text-stone-500">{phoneText(s.contact_phone)}</span></td>
                             <td className="no-print">
                               <form action={setTruck} className="flex gap-1">
                                 <input type="hidden" name="appt_id" value={s.id} />

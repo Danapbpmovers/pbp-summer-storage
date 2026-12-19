@@ -4,6 +4,7 @@ import { browserClient } from '@/lib/supabase/browser'
 import { carrierLabel, SIZE_CLASSES, type SizeClass } from '@/lib/shipahead'
 import Scanner, { canScanCarrierBarcodes } from './Scanner'
 import { shrink } from './shrink'
+import { unwrap } from './result'
 import { checkTracking, findShipOrders, receivePackage, type ShipMatch } from './packageActions'
 
 // Ship Ahead receiving: scan the tracking barcode, match the Ship Ahead code, size, photo, shelf.
@@ -38,7 +39,7 @@ export default function ShipAheadReceive() {
     if (!raw.trim()) return
     setBusy(true)
     try {
-      const r = await checkTracking(raw)
+      const r = await checkTracking(raw).then(unwrap)
       if (!r.tracking) setMsg({ kind: 'warn', text: 'That doesn’t look like a tracking number. Fix it or clear it.' })
       else if (r.duplicate) setMsg({ kind: 'err', text: `Already received${r.duplicate.code ? ` for ${r.duplicate.code}` : ''}${r.duplicate.shelf ? `, shelf ${r.duplicate.shelf}` : ''}. Don’t receive it twice.` })
       else {
@@ -53,7 +54,7 @@ export default function ShipAheadReceive() {
     if (!p.query.trim()) return
     setBusy(true); setMsg(null)
     try {
-      const results = await findShipOrders(p.query)
+      const results = await findShipOrders(p.query).then(unwrap)
       const byCode = /\d{5}/.test(p.query)
       if (results.length === 1 && byCode) pick(results[0], 'code')
       else {
@@ -86,7 +87,7 @@ export default function ShipAheadReceive() {
       const r = await receivePackage({
         id: p.id, orderId: p.match?.orderId ?? null, matchedBy: p.matchedBy,
         tracking: p.tracking, size: p.size, weight: p.weight, shelf: p.shelf, labelName: p.labelName, note: p.note, photoPath: p.photo?.path ?? null,
-      })
+      }).then(unwrap)
       const who = r.matched ? `${r.code} · ${r.student}` : `Unmatched · ${p.labelName.trim()}`
       setRecent((x) => [{ id: r.id, who, shelf: r.shelf }, ...x].slice(0, 10))
       setMsg({ kind: 'ok', text: r.matched ? `Received ✓ ${r.code}${r.shelf ? ` → shelf ${r.shelf}` : ''}${r.count ? ` (${r.count} in)` : ''}${r.fees.length ? `. Fee added: ${r.fees.join(', ')}` : ''}` : `Saved to Unmatched${r.shelf ? ` → shelf ${r.shelf}` : ''}. The office will match it.` })

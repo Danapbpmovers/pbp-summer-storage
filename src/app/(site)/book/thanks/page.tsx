@@ -4,7 +4,7 @@ import { contact } from '@/config/site'
 
 export const metadata: Metadata = { title: 'Thank you', robots: { index: false } }
 
-export default async function Thanks({ searchParams }: { searchParams: Promise<{ order?: string; paid?: string; pending?: string; cancelled?: string }> }) {
+export default async function Thanks({ searchParams }: { searchParams: Promise<{ order?: string; paid?: string; pending?: string; cancelled?: string; service?: string }> }) {
   const sp = await searchParams
   return (
     <section className="wrap max-w-2xl py-16">
@@ -24,7 +24,7 @@ export default async function Thanks({ searchParams }: { searchParams: Promise<{
       )}
       <div className="card mt-8">
         <h2 className="h3">Next: confirm your email</h2>
-        <p className="mt-2 text-stone-600">We sent a link to your email. Confirm it, then log in to print your labels, add items, invite a parent or student, and track everything.</p>
+        <p className="mt-2 text-stone-600">We sent a link to your email. Confirm it, then log in to {sp.service === 'ship_ahead' ? 'get your Ship Ahead code and the address to ship to, invite your student or a parent, and see each package as it arrives' : 'print your labels, add items, invite a parent or student, and track everything'}.</p>
         <Link href="/login?next=/app" className="btn-dark mt-5">Log in</Link>
       </div>
       <p className="mt-8 text-sm text-stone-500">Questions? {contact.email} · {contact.phone}</p>

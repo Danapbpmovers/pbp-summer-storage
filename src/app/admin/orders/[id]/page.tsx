@@ -30,7 +30,7 @@ export default async function AdminOrder({ params }: { params: Promise<{ id: str
       <Link href="/admin/orders" className="text-sm font-semibold text-pbp-700">← Orders</Link>
       <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
         <h1 className="h2">#{o.order_number} · {o.student_first_name} {o.student_last_name}</h1>
-        <span className="badge bg-ink-900 px-3 py-1 text-sm text-white">{orderStatusLabel(o.status)}</span>
+        <span className="badge bg-ink-900 px-3 py-1 text-sm text-white">{orderStatusLabel(o.status, o.service)}</span>
       </div>
       {!!claimCount && <p className="mt-2"><Link href="/admin/claims?status=all" className="badge bg-red-100 text-red-800">{claimCount} claim{claimCount > 1 ? 's' : ''} on this order</Link></p>}
       <p className="mt-1 text-stone-600">{(o.campuses as { name: string }).name} · {o.service === 'storage' ? 'Summer storage' : 'Ship Ahead'}{o.ship_code ? <> · code <span className="font-mono font-semibold text-ink-900">{o.ship_code}</span></> : null}{o.service === 'ship_ahead' ? <> · {o.ship_tier ? o.ship_tier.replace('ship_ahead_tier_', 'tier ') : 'no tier'}, {o.ship_included ?? 0} included{o.liability_waiver_at ? ' · no-liability accepted' : ''}</> : null} · booked by {o.booked_by} · account {acct.email} {acct.phone}</p>
@@ -139,7 +139,7 @@ export default async function AdminOrder({ params }: { params: Promise<{ id: str
             <h2 className="h3">Status</h2>
             <input type="hidden" name="id" value={o.id} />
             <select name="status" defaultValue={o.status} className="input" aria-label="Order status">
-              {[...orderStatusSteps.map((x) => x.status), 'pending_payment', 'cancelled'].map((s) => <option key={s} value={s}>{orderStatusLabel(s)}</option>)}
+              {[...orderStatusSteps.map((x) => x.status), 'pending_payment', 'cancelled'].map((s) => <option key={s} value={s}>{orderStatusLabel(s, o.service)}</option>)}
             </select>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="delivery_hold" defaultChecked={o.delivery_hold} className="h-4 w-4 accent-ink-900" />Delivery hold (unpaid)</label>
             <label className="label" htmlFor="notes">Internal notes</label>

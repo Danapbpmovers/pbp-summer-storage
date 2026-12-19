@@ -1,4 +1,5 @@
 'use server'
+import { CrewError, guard } from './result'
 import { getSession, isStaffRole, serverClient } from '@/lib/supabase/server'
 import { addException, receive } from '@/lib/intake'
 import { newLabelCode } from '@/lib/labels'
@@ -6,7 +7,7 @@ import { adminClient } from '@/lib/supabase/server'
 
 async function crew() {
   const [sb, session] = await Promise.all([serverClient(), getSession()])
-  if (!sb || !session || !isStaffRole(session.profile?.role)) throw new Error('Not allowed')
+  if (!sb || !session || !isStaffRole(session.profile?.role)) throw new CrewError('Not allowed')
   return { sb, session }
 }
 
@@ -28,7 +29,7 @@ export interface CrewItem {
 
 const EXCEPTION_FEES = ['unthawed_fridge', 'shrinkwrap']
 
-export async function lookup(rawCode: string): Promise<{ ok: true; item: CrewItem } | { ok: false; error: string }> {
+async function lookupImpl(rawCode: string): Promise<{ ok: true; item: CrewItem } | { ok: false; error: string }> {
   const { sb } = await crew()
   const code = rawCode.trim().toUpperCase().replace(/^PSS-?/, 'PSS-')
   const { data: it } = await sb.from('order_items').select('*').eq('label_code', code).maybeSingle()
@@ -61,37 +62,58 @@ async function load(sb: Awaited<ReturnType<typeof crew>>['sb'], itemId: string):
   }
 }
 
-export async function markReceived(input: { itemId: string; weight: string; bin: string; actualName: string; note: string }) {
+async function markReceivedImpl(input: { itemId: string; weight: string; bin: string; actualName: string; note: string }) {
   const { sb, session } = await crew()
   const weight = parseFloat(input.weight) || null
-  if (weight !== null && (weight < 0 || weight > 300)) throw new Error('Check the weight.')
+  if (weight !== null && (weight < 0 || weight > 300)) throw new CrewError('Check the weight.')
   const r = await receive(sb, session.userId, { itemId: input.itemId, weight, bin: input.bin.trim() || null, actualName: input.actualName.trim() || null, note: input.note.trim() || null })
   return { item: await load(sb, input.itemId), overweightCents: r.overweightCents }
 }
 
-export async function logException(itemId: string, code: string) {
+async function logExceptionImpl(itemId: string, code: string) {
   const { sb, session } = await crew()
-  if (!EXCEPTION_FEES.includes(code)) throw new Error('Unknown fee')
+  if (!EXCEPTION_FEES.includes(code)) throw new CrewError('Unknown fee')
   await addException(sb, session.userId, itemId, code)
   return load(sb, itemId)
 }
 
-export async function attachPhoto(itemId: string, path: string) {
+async function attachPhotoImpl(itemId: string, path: string) {
   const { sb } = await crew()
   const { data: it } = await sb.from('order_items').select('order_id, photos').eq('id', itemId).single()
-  if (!it || !path.startsWith(`${it.order_id}/`)) throw new Error('Bad photo path')
+  if (!it || !path.startsWith(`${it.order_id}/`)) throw new CrewError('Bad photo path')
   await sb.from('order_items').update({ photos: [...(it.photos ?? []), path] }).eq('id', itemId)
   return load(sb, itemId)
 }
 
 /** Item brought to the station that wasn't booked: adds it to the order with a new label and an open charge. */
-export async function addUnbookedItem(orderId: string, catalogItemId: string) {
+async function addUnbookedItemImpl(orderId: string, catalogItemId: string) {
   const { sb, session } = await crew()
   const { data: cat } = await sb.from('catalog_items').select('id, name, category, price_cents').eq('id', catalogItemId).single()
   const { data: o } = await sb.from('orders').select('id, customer_id, order_number').eq('id', orderId).single()
-  if (!cat || !o) throw new Error('Not found')
+  if (!cat || !o) throw new CrewError('Not found')
   const label = newLabelCode()
   const { data: it } = await sb.from('order_items').insert({ order_id: o.id, catalog_item_id: cat.id, name: cat.name, category: cat.category, unit_price_cents: cat.price_cents, label_code: label }).select('id').single()
   await adminClient()!.from('charges').insert({ order_id: o.id, customer_id: o.customer_id, description: `Added at drop-off: ${cat.name} (${label})`, amount_cents: cat.price_cents, status: 'open', payment_method: 'ach', created_by: session.userId })
   return load(sb, it!.id)
+}
+
+// Exported actions: crew-facing errors come back as { failed } (see result.ts).
+export async function lookup(rawCode: string) {
+  return guard(() => lookupImpl(rawCode))
+}
+
+export async function markReceived(input: { itemId: string; weight: string; bin: string; actualName: string; note: string }) {
+  return guard(() => markReceivedImpl(input))
+}
+
+export async function logException(itemId: string, code: string) {
+  return guard(() => logExceptionImpl(itemId, code))
+}
+
+export async function attachPhoto(itemId: string, path: string) {
+  return guard(() => attachPhotoImpl(itemId, path))
+}
+
+export async function addUnbookedItem(orderId: string, catalogItemId: string) {
+  return guard(() => addUnbookedItemImpl(orderId, catalogItemId))
 }

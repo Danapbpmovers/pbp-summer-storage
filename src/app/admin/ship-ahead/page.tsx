@@ -27,7 +27,7 @@ export default async function ShipAheadDashboard({ searchParams }: { searchParam
   const sb = (await serverClient())!
   const days = Array.from({ length: 15 }, (_, i) => startOfDay(14 - i))
 
-  let ordersQ = sb.from('ship_ahead_order_stats').select('*').not('status', 'in', '(cancelled,draft)')
+  let ordersQ = sb.from('ship_ahead_order_stats').select('*').neq('status', 'cancelled')
   if (q) ordersQ = /^sa/i.test(q) ? ordersQ.ilike('ship_code', `%${q.replace(/^sa-?/i, '')}%`) : ordersQ.or(`student_last_name.ilike.%${q}%,student_first_name.ilike.%${q}%`)
   const [{ data: orders }, { count: unmatched }, { data: notScanned }, ...dayCounts] = await Promise.all([
     ordersQ.order('created_at', { ascending: false }).limit(1000),
@@ -60,7 +60,7 @@ export default async function ShipAheadDashboard({ searchParams }: { searchParam
   return (
     <>
       <h1 className="h2">Ship Ahead</h1>
-      <p className="mt-1 text-stone-600">{all.length} orders · days are Boston time. Receive packages in <Link href="/crew" className="font-semibold text-pbp-700">Crew mode</Link>; match strays in <Link href="/admin/packages" className="font-semibold text-pbp-700">Ship Ahead packages</Link>. Move-in trucks: <Link href="/admin/ship-ahead/delivery" className="font-semibold text-pbp-700">delivery lists</Link>.</p>
+      <p className="mt-1 text-stone-600">{all.length} order{all.length === 1 ? '' : 's'} · days are Boston time. Receive packages in <Link href="/crew" className="font-semibold text-pbp-700">Crew mode</Link>; match strays in <Link href="/admin/packages" className="font-semibold text-pbp-700">Ship Ahead packages</Link>. Move-in trucks: <Link href="/admin/ship-ahead/delivery" className="font-semibold text-pbp-700">delivery lists</Link>.</p>
 
       <dl className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
         {tiles.map(([label, value, href]) => {
@@ -143,7 +143,7 @@ export default async function ShipAheadDashboard({ searchParams }: { searchParam
                     <td className="text-right">{o.expected || ''}{o.carrier_delivered ? <span className="block text-xs text-red-700">{o.carrier_delivered} delivered, not scanned</span> : null}</td>
                     <td className="whitespace-nowrap">{o.last_received_at ? shortDay(o.last_received_at) : '—'}</td>
                     <td className="text-right">{o.open_fee_cents ? money(o.open_fee_cents) : ''}{o.failed_charges ? <span className="block text-xs text-red-700">{o.failed_charges} failed</span> : null}</td>
-                    <td>{orderStatusLabel(o.status)}</td>
+                    <td>{orderStatusLabel(o.status, 'ship_ahead')}</td>
                   </tr>
                 )
               })}

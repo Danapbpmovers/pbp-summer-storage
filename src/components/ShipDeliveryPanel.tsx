@@ -1,4 +1,5 @@
 'use client'
+import { dayTime, phoneText } from '@/lib/format'
 import { useRouter } from 'next/navigation'
 import { useMemo, useState } from 'react'
 
@@ -9,7 +10,6 @@ export interface BookedDelivery { slot_id: string | null; date: string | null; w
 export interface DoneDelivery { at: string; count: number | null; hall: string | null; photoUrl: string | null }
 
 const dayLabel = (ymd: string) => new Date(`${ymd}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
-const phoneText = (p: string | null) => (p && /^\+1\d{10}$/.test(p) ? `(${p.slice(2, 5)}) ${p.slice(5, 8)}-${p.slice(8)}` : p ?? '')
 
 export default function ShipDeliveryPanel({ orderId, windows, booked, done, opensOn, canEdit, defaults, packages }: {
   orderId: string; windows: DeliveryWindow[]; booked: BookedDelivery | null; done: DoneDelivery | null; opensOn: string | null; canEdit: boolean
@@ -40,18 +40,21 @@ export default function ShipDeliveryPanel({ orderId, windows, booked, done, open
     return true
   }
 
-  if (done) return (
-    <div className="panel">
+  const doneBlock = done && (
+    <>
       <h2 className="h3">Delivered</h2>
-      <p className="mt-2 text-stone-700">{new Date(done.at).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}{done.hall ? ` at ${done.hall}` : ''}{done.count ? ` · ${done.count} package${done.count === 1 ? '' : 's'}` : ''}</p>
+      <p className="mt-2 text-stone-700">{dayTime(done.at)}{done.hall ? ` at ${done.hall}` : ''}{done.count ? ` · ${done.count} package${done.count === 1 ? '' : 's'}` : ''}</p>
       {done.photoUrl && <a href={done.photoUrl} target="_blank" rel="noreferrer"><img src={done.photoUrl} alt="Packages handed over at the curb" className="mt-3 w-full rounded-xl object-cover" /></a>}
-    </div>
+    </>
   )
+  // Everything delivered and nothing waiting: just the record of the hand-over.
+  if (done && !booked && !packages) return <div className="panel">{doneBlock}</div>
 
   return (
     <div className="panel">
-      <h2 className="h3">Move-in delivery</h2>
-      <p className="mt-1 text-sm text-stone-600">We bring {packages ? `all ${packages} packages` : 'everything'} to the curb outside the residence hall in a 2-hour window. We don’t carry packages inside.</p>
+      {doneBlock && <div className="mb-5 border-b border-stone-200 pb-5">{doneBlock}</div>}
+      <h2 className="h3">{done ? 'Next delivery' : 'Move-in delivery'}</h2>
+      <p className="mt-1 text-sm text-stone-600">{done && packages ? `${packages} package${packages === 1 ? ' is' : 's are'} still at our warehouse. ` : ''}We bring {packages === 1 ? 'it' : packages ? `all ${packages} packages` : 'everything'} to the curb outside the residence hall in a 2-hour window. We don’t carry packages inside.</p>
       {booked && !editing && (
         <div className="mt-3 text-stone-700">
           <p className="font-semibold text-ink-900">{booked.date ? dayLabel(booked.date) : ''}, {booked.window_label}</p>

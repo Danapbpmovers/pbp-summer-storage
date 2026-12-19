@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { orderAccess } from '@/lib/access'
 import { BOOKABLE_ORDER, LIVE_APPT, emailOwner, longDay, whereText } from '@/lib/delivery'
-import { todayIso } from '@/lib/format'
+import { todayIso, phoneText } from '@/lib/format'
 import { toE164 } from '@/lib/notify'
 import { adminClient } from '@/lib/supabase/server'
 
@@ -68,7 +68,7 @@ export async function POST(req: Request) {
     .eq('id', order.id).in('status', ['confirmed', 'scheduled', 'received', 'in_storage'])
   if (moving) {
     await emailOwner(db, order.id, 'ship_ahead_delivery_booked', `Ship Ahead delivery: ${longDay(slot.date)}, ${slot.window_label}`,
-      `We’ll deliver ${order.student_first_name || 'your student'}’s packages on ${longDay(slot.date)}, ${slot.window_label}, ${whereText(hall)}. ${contactName} will meet the truck; we’ll text ${contactPhone} when we’re 15 minutes away.${hall ? '' : '\n\nAdd the residence hall at least 2 days before.'}\n\nWe hand everything over at the curb, so bring a cart or a few helpers for big orders.`)
+      `We’ll deliver ${order.student_first_name || 'your student'}’s packages on ${longDay(slot.date)}, ${slot.window_label}, ${whereText(hall)}. ${contactName} will meet the truck; we’ll text ${phoneText(contactPhone)} when we’re 15 minutes away.${hall ? '' : '\n\nAdd the residence hall at least 2 days before.'}\n\nWe hand everything over at the curb, so bring a cart or a few helpers for big orders.`)
   }
   return NextResponse.json({ ok: true })
 }

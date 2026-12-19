@@ -109,5 +109,22 @@ export const orderStatusSteps: { status: OrderStatus; label: string }[] = [
   { status: 'completed', label: 'Completed' },
 ]
 
-export const orderStatusLabel = (s: string) =>
-  s === 'pending_payment' ? 'Awaiting payment' : s === 'cancelled' ? 'Cancelled' : orderStatusSteps.find((x) => x.status === s)?.label ?? s
+/** Ship Ahead has no drop-off: packages arrive, then one delivery at move-in. */
+export const shipAheadStatusSteps: { status: OrderStatus; label: string }[] = [
+  { status: 'confirmed', label: 'Booked & paid' },
+  { status: 'received', label: 'Packages arriving' },
+  { status: 'delivery_requested', label: 'Delivery booked' },
+  { status: 'out_for_delivery', label: 'Out for delivery' },
+  { status: 'completed', label: 'Delivered' },
+]
+
+export const statusStepsFor = (service?: string | null) => (service === 'ship_ahead' ? shipAheadStatusSteps : orderStatusSteps)
+
+/** Where an order is on its timeline. A Ship Ahead order back in_storage (no-show or cancelled window) sits with "Packages arriving". */
+export const statusStepIndex = (status: string, service?: string | null) =>
+  statusStepsFor(service).findIndex((x) => x.status === (service === 'ship_ahead' && status === 'in_storage' ? 'received' : status))
+
+export const orderStatusLabel = (s: string, service?: string | null) =>
+  s === 'pending_payment' ? 'Awaiting payment' : s === 'cancelled' ? 'Cancelled'
+    : service === 'ship_ahead' && s === 'in_storage' ? 'Packages at our warehouse'
+    : (service === 'ship_ahead' ? shipAheadStatusSteps.find((x) => x.status === s)?.label : undefined) ?? orderStatusSteps.find((x) => x.status === s)?.label ?? s

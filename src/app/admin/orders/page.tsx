@@ -36,7 +36,7 @@ export default async function AdminOrders({ searchParams }: { searchParams: Prom
                 <td>{o.student_first_name} {o.student_last_name}<span className="block text-xs text-stone-500">{o.student_email}</span></td>
                 <td>{(o.campuses as unknown as { short_name: string } | null)?.short_name}</td>
                 <td>{o.service === 'storage' ? 'Storage' : 'Ship Ahead'}</td>
-                <td>{orderStatusLabel(o.status)}{o.delivery_hold && <span className="badge ml-1 bg-red-100 text-red-800">hold</span>}</td>
+                <td>{orderStatusLabel(o.status, o.service)}{o.delivery_hold && <span className="badge ml-1 bg-red-100 text-red-800">hold</span>}</td>
                 <td className="text-right">{money(o.quoted_cents)}<span className="block text-xs text-stone-500">{money(o.paid_cents)}</span></td>
                 <td className="whitespace-nowrap">{shortDay(o.created_at)}</td>
               </tr>

@@ -56,8 +56,8 @@ async function suggestFor(sb: Sb, label: string | null): Promise<OrderHit[]> {
   return (data ?? []).sort((a, b) => score(b) - score(a)).slice(0, 3)
 }
 
-export default async function AdminPackages({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
-  const { q = '' } = await searchParams
+export default async function AdminPackages({ searchParams }: { searchParams: Promise<{ q?: string; error?: string }> }) {
+  const { q = '', error } = await searchParams
   const sb = (await serverClient())!
   const [{ data: unmatched }, { data: latest }, { count: today }] = await Promise.all([
     sb.from('ship_packages').select('*').eq('status', 'unmatched').order('received_at'),
@@ -73,6 +73,7 @@ export default async function AdminPackages({ searchParams }: { searchParams: Pr
   return (
     <>
       <h1 className="h2">Ship Ahead packages</h1>
+      {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">{error}</p>}
       <p className="mt-1 text-stone-600">{today ?? 0} received in the last 24 hours · {unmatched?.length ?? 0} unmatched. Crew receives packages in <Link href="/crew" className="font-semibold text-pbp-700">Crew mode</Link>.</p>
 
       <section className="panel mt-8" aria-labelledby="find">

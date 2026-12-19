@@ -17,6 +17,7 @@ import { refreshTracking, startTracking, statusColumns, trackingEnabled } from '
 export const dynamic = 'force-dynamic'
 
 const DAY = 86400_000
+const minusDays = (iso: string, n: number) => new Date(new Date(`${iso}T12:00:00Z`).getTime() - n * DAY).toISOString().slice(0, 10)
 const FINAL = ['delivered', 'return_to_sender', 'failure', 'cancelled', 'error']
 const ACTIVE_ORDERS = ['confirmed', 'scheduled', 'received', 'in_storage', 'delivery_requested']
 const localDate = (d: Date, tz: string) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
@@ -121,7 +122,7 @@ async function deliveryMessages(db: SupabaseClient) {
       // Hall still missing 3 days out.
       if (!a.hall && !a.hall_reminder_at) {
         await db.from('appointments').update({ hall_reminder_at: new Date().toISOString() }).eq('id', a.id)
-        await emailOwner(db, a.order_id, 'ship_ahead_hall_missing', 'Add the residence hall for delivery', `${student}’s Ship Ahead delivery is ${deliveryDay(a.date!)}, ${a.window_label}, and we don’t have the residence hall yet. Please add it on your order page by 2 days before.`)
+        await emailOwner(db, a.order_id, 'ship_ahead_hall_missing', 'Add the residence hall for delivery', `${student}’s Ship Ahead delivery is ${deliveryDay(a.date!)}, ${a.window_label}, and we don’t have the residence hall yet. Please add it on your order page ${a.date! > plus(2) ? `by ${deliveryDay(minusDays(a.date!, 2))}` : 'today'}.`)
         await textDelivery(db, a, 'ship_ahead_hall_missing', `PackStoreShip: we need ${student}'s residence hall for the ${a.window_label} delivery on ${deliveryDay(a.date!)}. Add it on your order page.`)
         out.hallReminders++
       }

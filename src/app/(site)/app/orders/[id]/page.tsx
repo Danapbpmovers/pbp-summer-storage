@@ -2,8 +2,8 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { serverClient } from '@/lib/supabase/server'
 import { getCampusData } from '@/lib/campus'
-import { day, money, shortDay } from '@/lib/format'
-import { orderStatusLabel, orderStatusSteps } from '@/lib/types'
+import { day, money, shortDay, todayIso, windowStartHour } from '@/lib/format'
+import { orderStatusLabel, statusStepIndex, statusStepsFor } from '@/lib/types'
 import { PayButtons, DeliveryRequestForm, ClaimForm } from '@/components/portal'
 import { signPhotos } from '@/lib/photos'
 import { ADDABLE_STATUSES } from '@/lib/orders'
@@ -14,7 +14,6 @@ import ShipTierPanel from '@/components/ShipTierPanel'
 import RetailerGuide from '@/components/RetailerGuide'
 import ShipTrackingPanel from '@/components/ShipTrackingPanel'
 import ShipDeliveryPanel from '@/components/ShipDeliveryPanel'
-import { todayIso } from '@/lib/format'
 import { trackingEnabled } from '@/lib/tracking'
 import { shipTiers, tierShortName } from '@/lib/pricing'
 
@@ -39,11 +38,11 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   ])
   const shipToday = todayIso()
   const { data: shipWindows } = shipAhead
-    ? await sb!.from('slots').select('id, date, window_label, capacity, booked').eq('campus_id', o.campus_id).eq('service', 'ship_ahead').gt('date', shipToday).order('date').order('window_label')
+    ? await sb!.from('slots').select('id, date, window_label, capacity, booked').eq('campus_id', o.campus_id).eq('service', 'ship_ahead').gt('date', shipToday).order('date')
     : { data: [] as { id: string; date: string; window_label: string; capacity: number; booked: number }[] }
   const shipBooked = shipAhead ? appts?.find((a) => a.kind === 'delivery' && ['requested', 'scheduled'].includes(a.status)) : undefined
-  // The last completed delivery, unless a later package reopened the order for another window.
-  const shipDone = shipAhead && !shipBooked && ['completed', 'out_for_delivery'].includes(o.status) ? appts?.filter((a) => a.kind === 'delivery' && a.status === 'completed').at(-1) : undefined
+  // The last completed hand-over. Packages still at the warehouse (left behind, or arriving later) get another window.
+  const shipDone = shipAhead ? appts?.filter((a) => a.kind === 'delivery' && a.status === 'completed').at(-1) : undefined
   const handoverUrl = shipDone?.handover_photo ? (await signPhotos(sb!, 'intake-photos', [shipDone.handover_photo]))[shipDone.handover_photo] ?? null : null
   const bookingOpens = data?.calendar.find((c) => c.key === 'ship_ahead_delivery_booking')?.starts_on
   const photoUrls = await signPhotos(sb!, 'intake-photos', [...(items ?? []).flatMap((it) => it.photos ?? []), ...(packages ?? []).flatMap((pk) => pk.photos ?? [])])
@@ -51,7 +50,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   const deliveredAt = o.delivered_at ? new Date(o.delivered_at) : null
   const claimDeadline = deliveredAt ? new Date(deliveredAt.getTime() + claimWindowDays * 86400000) : null
   const canClaim = ['out_for_delivery', 'completed'].includes(o.status) && (!claimDeadline || claimDeadline >= new Date())
-  const stepIdx = orderStatusSteps.findIndex((x) => x.status === o.status)
+  const stepIdx = statusStepIndex(o.status, o.service)
   const deadline = data?.calendar.find((c) => c.key === (o.return_method === 'off_campus' ? 'offcampus_request_deadline' : 'delivery_request_deadline'))
   const delivery = appts?.find((a) => a.kind === 'delivery' && a.status !== 'cancelled')
   const dropoff = appts?.find((a) => a.kind !== 'delivery')
@@ -71,7 +70,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
           <p className="text-sm text-stone-500">Order #{o.order_number} · {campus.name} · {o.season}</p>
           <h1 className="h2">{o.service === 'storage' ? 'Summer storage' : 'Ship Ahead'} for {o.student_first_name} {o.student_last_name}</h1>
         </div>
-        <span className="badge bg-ink-900 px-3 py-1 text-sm text-white">{orderStatusLabel(o.status)}</span>
+        <span className="badge bg-ink-900 px-3 py-1 text-sm text-white">{orderStatusLabel(o.status, o.service)}</span>
       </div>
 
       {sp.upgraded && <p role="status" className="mt-5 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-green-900">Tier updated. Pay the difference below, or we’ll charge your saved payment method within a day.</p>}
@@ -83,8 +82,8 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
       {o.delivery_hold && <p className="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-red-800">Delivery is on hold until the balance below is paid.</p>}
 
       {/* Timeline */}
-      <ol className="mt-8 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8" aria-label="Order progress">
-        {orderStatusSteps.map((x, i) => (
+      <ol className={`mt-8 grid grid-cols-2 gap-2 sm:grid-cols-4 ${o.service === 'ship_ahead' ? 'lg:grid-cols-5' : 'lg:grid-cols-8'}`} aria-label="Order progress">
+        {statusStepsFor(o.service).map((x, i) => (
           <li key={x.status} className={`rounded-lg border px-3 py-2 text-xs font-semibold ${i <= stepIdx ? 'border-ink-900 bg-ink-900 text-white' : 'border-stone-200 bg-white text-stone-500'}`} aria-current={i === stepIdx ? 'step' : undefined}>
             {x.label}
           </li>
@@ -235,7 +234,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
           </div>
           {shipAhead ? (
             <ShipDeliveryPanel orderId={id} packages={(packages ?? []).filter((pk) => ['received', 'on_truck'].includes(pk.status)).length}
-              windows={(shipWindows ?? []).map((w) => ({ id: w.id, date: w.date, window_label: w.window_label, left: w.capacity - w.booked }))}
+              windows={[...(shipWindows ?? [])].sort((x, y) => x.date.localeCompare(y.date) || windowStartHour(x.window_label) - windowStartHour(y.window_label)).map((w) => ({ id: w.id, date: w.date, window_label: w.window_label, left: w.capacity - w.booked }))}
               booked={shipBooked ? { slot_id: shipBooked.slot_id, date: shipBooked.date, window_label: shipBooked.window_label, hall: shipBooked.hall, contact_name: shipBooked.contact_name, contact_phone: shipBooked.contact_phone, contact_sms_ok: shipBooked.contact_sms_ok } : null}
               done={shipDone?.delivered_at ? { at: shipDone.delivered_at, count: shipDone.package_count, hall: shipDone.hall, photoUrl: handoverUrl } : null}
               opensOn={bookingOpens && shipToday < bookingOpens ? bookingOpens : null}

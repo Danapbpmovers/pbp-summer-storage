@@ -9,7 +9,13 @@ export default async function Dashboard() {
     .select('id, order_number, service, status, season, customer_id, student_first_name, student_last_name, quoted_cents, paid_cents, campuses(name, short_name), order_items(count)')
     .order('created_at', { ascending: false })
   const { data: open } = await sb!.from('charges').select('id, order_id, description, amount_cents').in('status', ['open', 'failed'])
+  const shipIds = (orders ?? []).filter((o) => o.service === 'ship_ahead').map((o) => o.id)
+  const { data: shipStats } = shipIds.length ? await sb!.from('ship_ahead_order_stats').select('id, received, ship_included').in('id', shipIds) : { data: [] }
   const name = session?.profile?.first_name
+  const shipLine = (id: string) => {
+    const st = shipStats?.find((x) => x.id === id)
+    return st ? `${st.received} of ${st.ship_included ?? '?'} packages received` : null
+  }
 
   return (
     <>
@@ -39,9 +45,9 @@ export default async function Dashboard() {
                       <p className="text-sm text-stone-500">#{o.order_number} · {campus?.short_name} · {o.season}</p>
                       <p className="mt-1 text-lg font-bold text-ink-900">{o.service === 'storage' ? 'Summer storage' : 'Ship Ahead'}{o.customer_id !== session?.userId ? ` · ${o.student_first_name}` : ''}</p>
                     </div>
-                    <span className="badge bg-sand-100 text-ink-800">{orderStatusLabel(o.status)}</span>
+                    <span className="badge bg-sand-100 text-ink-800">{orderStatusLabel(o.status, o.service)}</span>
                   </div>
-                  <p className="mt-3 text-sm text-stone-600">{count} item{count === 1 ? '' : 's'} · {money(o.paid_cents)} paid</p>
+                  <p className="mt-3 text-sm text-stone-600">{shipLine(o.id) ?? `${count} item${count === 1 ? '' : 's'}`} · {money(o.paid_cents)} paid</p>
                 </Link>
               </li>
             )

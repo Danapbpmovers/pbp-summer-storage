@@ -219,7 +219,7 @@ export default function BookingWizard({ campuses, data, initial, signedIn, backe
       <div className="grid gap-8 lg:grid-cols-[1fr_360px]">
         <div>
           <h1 ref={headingRef} tabIndex={-1} className="h2 outline-none focus-visible:outline-none">{[
-            'Where are you storing?', 'Who’s booking?', s.service === 'storage' ? 'What are you storing?' : 'What are you shipping ahead?', 'Protect your things', 'Drop-off and return', 'Review and pay',
+            s.service === 'storage' ? 'Where are you storing?' : 'Which school?', 'Who’s booking?', s.service === 'storage' ? 'What are you storing?' : 'What are you shipping ahead?', s.service === 'storage' ? 'Protect your things' : 'Damage to packages', s.service === 'storage' ? 'Drop-off and return' : 'Delivery at move-in', 'Review and pay',
           ][step]}</h1>
 
           {errors.length > 0 && (
@@ -445,7 +445,7 @@ export default function BookingWizard({ campuses, data, initial, signedIn, backe
                   <div className="grid gap-3 sm:grid-cols-2">
                     {([
                       ['on_campus', 'On campus', s.service === 'ship_ahead' ? 'Curbside outside your residence hall during move-in. Included in your tier.' : 'Pick up at a Move-In Station near your hall. Free during peak move-in.'],
-                      ['off_campus', 'Off-campus address', `Delivered 9am–5pm${(() => { const f = data.fees.find((x) => x.code === 'offcampus_delivery'); return f ? `, ${priceText(f.amount_cents)}` : '' })()}.`],
+                      ...(s.service === 'ship_ahead' ? [] : [['off_campus', 'Off-campus address', `Delivered 9am–5pm${(() => { const f = data.fees.find((x) => x.code === 'offcampus_delivery'); return f ? `, ${priceText(f.amount_cents)}` : '' })()}.`]] as const),
                       ...(s.service === 'storage' ? [['ship', 'Ship it to me', 'Not coming back? Billed at the actual shipping cost.'], ['extended', 'Keep it stored', 'Studying abroad or need longer storage.']] as const : []),
                     ] as const).map(([v, t, b]) => (
                       <label key={v} className={`cursor-pointer rounded-xl border p-4 ${s.return_method === v ? 'border-ink-900 bg-sand-50 ring-1 ring-ink-900' : 'border-stone-300 bg-white'}`}>
@@ -461,14 +461,15 @@ export default function BookingWizard({ campuses, data, initial, signedIn, backe
                   )}
                 </fieldset>
 
-                <fieldset>
+                {s.service === 'storage' && <fieldset>
                   <legend className="h3 mb-1">Someone else dropping off or picking up?</legend>
                   <p className="mb-3 text-sm text-stone-600">Optional. We’ll release items to this person.</p>
                   <div className="grid max-w-xl gap-4 sm:grid-cols-2">
                     <Field id="proxy-name" label="Name" value={s.proxy_name} onChange={(v) => set('proxy_name', v)} />
                     <Field id="proxy-phone" label="Phone" type="tel" value={s.proxy_phone} onChange={(v) => set('proxy_phone', v)} />
                   </div>
-                </fieldset>
+                </fieldset>}
+                {s.service === 'ship_ahead' && <p className="max-w-xl text-sm text-stone-600">You’ll pick a 2-hour delivery window and who meets the truck in your account, from {(() => { const w = data.calendar.find((c) => c.key === 'ship_ahead_delivery_booking'); return w ? day(w.starts_on, { month: 'long', day: 'numeric' }) : 'July 1' })()}.</p>}
 
                 <div className="max-w-xl">
                   <label htmlFor="notes" className="label">Notes for our team (optional)</label>
@@ -494,7 +495,7 @@ export default function BookingWizard({ campuses, data, initial, signedIn, backe
                     </>
                   )}
                   {s.service === 'storage' && <Summary t="Drop-off" v={s.dropoff_method === 'station' ? `${stations.find((l) => l.id === s.dropoff_location_id)?.name ?? 'Station'} · ${s.dropoff_date ? shortDay(s.dropoff_date) : 'day TBD'}` : `Curbside · ${s.dropoff_date ? shortDay(s.dropoff_date) : ''} ${s.dropoff_window}`} onEdit={() => setStep(4)} />}
-                  <Summary t="Return" v={{ on_campus: `On campus${s.return_hall ? ` · ${s.return_hall}` : ' · hall TBD'}`, off_campus: `Off campus${s.return_address ? ` · ${s.return_address}` : ' · address TBD'}`, ship: `Ship to ${s.return_address}`, extended: 'Extended storage', undecided: 'Decide later' }[s.return_method]} onEdit={() => setStep(4)} />
+                  <Summary t={s.service === 'ship_ahead' ? 'Delivery' : 'Return'} v={{ on_campus: `On campus${s.return_hall ? ` · ${s.return_hall}` : ' · hall TBD'}`, off_campus: `Off campus${s.return_address ? ` · ${s.return_address}` : ' · address TBD'}`, ship: `Ship to ${s.return_address}`, extended: 'Extended storage', undecided: 'Decide later' }[s.return_method]} onEdit={() => setStep(4)} />
                 </dl>
 
                 <div className="panel max-w-xl">
@@ -542,7 +543,8 @@ export default function BookingWizard({ campuses, data, initial, signedIn, backe
         </div>
 
         <aside className="hidden lg:sticky lg:top-24 lg:block lg:self-start">
-          <CartSummary quote={q} method={s.pay_method} title={`${data.campus.short_name} ${s.service === 'storage' ? 'storage' : 'Ship Ahead'}`} />
+          <CartSummary quote={q} method={s.pay_method} title={`${data.campus.short_name} ${s.service === 'storage' ? 'storage' : 'Ship Ahead'}`}
+            {...(s.service === 'ship_ahead' ? { countLabel: null, emptyText: 'Choose a tier to see your total.' } : {})} />
           <p className="mt-3 text-center text-xs text-stone-500">Your progress is saved on this device.</p>
         </aside>
       </div>

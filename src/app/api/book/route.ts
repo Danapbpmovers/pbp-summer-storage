@@ -84,7 +84,7 @@ export async function POST(req: Request) {
     service: s.service, items, ship_tier: tier?.code, ship_ahead_count: 0, ship_ahead_oversize: 0,
     declared_value_cents: Number(s.declared_value_cents) || 0,
     dropoff_method: s.service !== 'storage' ? 'undecided' : s.dropoff_method,
-    dropoff_date: s.dropoff_date || null, return_method: s.return_method,
+    dropoff_date: s.dropoff_date || null, return_method: s.service === 'ship_ahead' ? 'on_campus' : s.return_method,
   }, promo)
   const pay = applyPaymentMethod(q, method, payments)
   if (q.item_count === 0 || pay.total_cents <= 0) return bad(s.service === 'storage' ? 'Add at least one item.' : 'Choose a Ship Ahead tier.')
@@ -116,7 +116,8 @@ export async function POST(req: Request) {
     liability_waiver_at: s.service === 'ship_ahead' ? new Date().toISOString() : null,
     dropoff_method: s.service !== 'storage' ? 'undecided' : s.dropoff_method,
     dropoff_address: str(s.dropoff_address),
-    return_method: ['on_campus', 'off_campus', 'ship', 'extended'].includes(s.return_method) ? s.return_method : 'undecided',
+    // Ship Ahead delivers curbside on campus only.
+    return_method: s.service === 'ship_ahead' ? 'on_campus' : ['on_campus', 'off_campus', 'ship', 'extended'].includes(s.return_method) ? s.return_method : 'undecided',
     return_hall: str(s.return_hall, 120), return_address: str(s.return_address),
     early_withdrawal: !!s.early_withdrawal,
     proxy_name: str(s.proxy_name, 120), proxy_phone: str(s.proxy_phone, 30),
@@ -150,7 +151,7 @@ export async function POST(req: Request) {
   if (promo) await db.rpc('use_promo', { p_code: promo.code })
 
   // ---------------------------------------------------------------- payment
-  const orderUrl = newAccount ? `${siteUrl}/book/thanks?order=${order.order_number}` : `${siteUrl}/app/orders/${order.id}`
+  const orderUrl = newAccount ? `${siteUrl}/book/thanks?order=${order.order_number}${s.service === 'ship_ahead' ? '&service=ship_ahead' : ''}` : `${siteUrl}/app/orders/${order.id}`
   const summary = q.lines.map((l) => `• ${l.label}${l.qty > 1 ? ` × ${l.qty}` : ''}: ${money(l.total_cents)}`).join('\n')
 
   const { data: charge } = await db.from('charges').insert({

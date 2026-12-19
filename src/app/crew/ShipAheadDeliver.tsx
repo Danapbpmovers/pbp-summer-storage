@@ -3,7 +3,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { browserClient } from '@/lib/supabase/browser'
 import Scanner, { canScanCarrierBarcodes } from './Scanner'
 import { shrink } from './shrink'
+import { phoneText } from '@/lib/format'
 import { deliveryDays, deliveryRun, handOver, loadByTracking, markArrived, noShow, setLoaded, textNear, type Stop } from './deliveryActions'
+import { unwrap } from './result'
 
 // Ship Ahead move-in day: load each stop's packages, text the family, hand over at the curb with a photo.
 
@@ -21,9 +23,9 @@ export default function ShipAheadDeliver() {
 
   useEffect(() => {
     setCanScan(canScanCarrierBarcodes())
-    deliveryDays().then((d) => { setDays(d); if (d[0]) setDate(d[0].date) }).catch(() => setMsg({ kind: 'err', text: 'Couldn’t load delivery days.' }))
+    deliveryDays().then(unwrap).then((d) => { setDays(d); if (d[0]) setDate(d[0].date) }).catch(() => setMsg({ kind: 'err', text: 'Couldn’t load delivery days.' }))
   }, [])
-  const reload = useCallback(async () => { if (date) setStops(await deliveryRun(date)) }, [date])
+  const reload = useCallback(async () => { if (date) setStops(await deliveryRun(date).then(unwrap)) }, [date])
   useEffect(() => { reload().catch(() => setMsg({ kind: 'err', text: 'Couldn’t load stops.' })) }, [reload])
 
   const run = async (key: string, fn: () => Promise<unknown>, ok?: string) => {
@@ -33,7 +35,7 @@ export default function ShipAheadDeliver() {
     setBusy('')
   }
 
-  const loadScan = (code: string) => run('scan', () => loadByTracking(date, code), 'Loaded ✓').then(() => setScan(''))
+  const loadScan = (code: string) => run('scan', () => loadByTracking(date, code).then(unwrap), 'Loaded ✓').then(() => setScan(''))
 
   const photo = async (s: Stop, file: File | undefined) => {
     const sb = browserClient()
@@ -42,7 +44,7 @@ export default function ShipAheadDeliver() {
       const path = `${s.orderId}/handover/${s.apptId}-${Date.now()}.jpg`
       const { error } = await sb.storage.from('intake-photos').upload(path, await shrink(file), { contentType: 'image/jpeg' })
       if (error) throw new Error('Photo upload failed. Try again.')
-      const r = await handOver(s.apptId, path)
+      const r = await handOver(s.apptId, path).then(unwrap)
       setMsg({ kind: 'ok', text: `Delivered ${r.delivered} to ${s.student}${r.left ? `. ${r.left} still at the warehouse.` : '.'}` })
     })
   }
@@ -81,7 +83,7 @@ export default function ShipAheadDeliver() {
                   <div>
                     <p className="text-lg font-bold text-ink-900">{s.hall ?? <span className="text-red-700">No hall yet</span>}</p>
                     <p className="text-sm"><span className="font-mono font-semibold">{s.code}</span> · {s.student}{s.truck ? ` · ${s.truck}` : ''}</p>
-                    {s.contactName && <p className="text-sm">Meet: {s.contactName}{s.contactPhone && <> · <a href={`tel:${s.contactPhone}`} className="font-semibold text-pbp-700">{s.contactPhone}</a></>}</p>}
+                    {s.contactName && <p className="text-sm">Meet: {s.contactName}{s.contactPhone && <> · <a href={`tel:${s.contactPhone}`} className="font-semibold text-pbp-700">{phoneText(s.contactPhone)}</a></>}</p>}
                   </div>
                   <span className={`badge ${done ? 'bg-green-100 text-green-900' : 'bg-sand-100 text-ink-900'}`}>{done ? 'Delivered' : missed ? 'Missed' : `${loaded}/${s.packages.length - s.packages.filter((p) => p.status === 'delivered').length} loaded`}</span>
                 </div>
@@ -96,7 +98,7 @@ export default function ShipAheadDeliver() {
                       <li key={p.id}>
                         <label className="flex min-h-11 items-center gap-3 text-sm">
                           <input type="checkbox" className="h-6 w-6 accent-ink-900" checked={p.status === 'on_truck'} disabled={!!busy}
-                            onChange={(e) => run(`p-${p.id}`, () => setLoaded(p.id, s.apptId, e.target.checked))} />
+                            onChange={(e) => run(`p-${p.id}`, () => setLoaded(p.id, s.apptId, e.target.checked).then(unwrap))} />
                           <span className="w-16 font-mono font-semibold">{p.shelf ?? '—'}</span>
                           <span className="capitalize">{p.size ?? ''}</span>
                           <span className="ml-auto font-mono text-xs text-stone-500">{p.tracking ? `…${p.tracking.slice(-6)}` : ''}</span>
@@ -107,13 +109,13 @@ export default function ShipAheadDeliver() {
                 )}
                 {!done && !missed && (
                   <div className="mt-3 grid grid-cols-2 gap-2">
-                    <button type="button" disabled={!!busy || !!s.nearTextAt} onClick={() => run(`n-${s.apptId}`, () => textNear(s.apptId), 'Texted: 15 minutes away')} className="btn-outline min-h-12">{s.nearTextAt ? '15-min text sent' : 'Text: 15 min away'}</button>
-                    <button type="button" disabled={!!busy} onClick={() => run(`a-${s.apptId}`, () => markArrived(s.apptId), 'Texted: we’re here')} className="btn-outline min-h-12">{s.arrivedAt ? 'Arrived ✓' : 'Arrived'}</button>
+                    <button type="button" disabled={!!busy || !!s.nearTextAt} onClick={() => run(`n-${s.apptId}`, () => textNear(s.apptId).then(unwrap), 'Texted: 15 minutes away')} className="btn-outline min-h-12">{s.nearTextAt ? '15-min text sent' : 'Text: 15 min away'}</button>
+                    <button type="button" disabled={!!busy} onClick={() => run(`a-${s.apptId}`, () => markArrived(s.apptId).then(unwrap), 'Texted: we’re here')} className="btn-outline min-h-12">{s.arrivedAt ? 'Arrived ✓' : 'Arrived'}</button>
                     <label className={`btn-dark col-span-2 min-h-12 cursor-pointer justify-center ${loaded ? '' : 'pointer-events-none opacity-50'}`}>
                       {busy === `hand-${s.apptId}` ? 'Saving…' : `Hand over ${loaded}: take photo`}
                       <input type="file" accept="image/*" capture="environment" className="sr-only" disabled={!loaded || !!busy} onChange={(e) => photo(s, e.target.files?.[0])} />
                     </label>
-                    {s.arrivedAt && <button type="button" disabled={!!busy} onClick={() => confirm('No one came after 15 minutes? Packages go back to the warehouse.') && run(`x-${s.apptId}`, () => noShow(s.apptId), 'Marked missed. The family was told to rebook.')} className="col-span-2 text-sm font-semibold text-red-700 underline">No-show</button>}
+                    {s.arrivedAt && <button type="button" disabled={!!busy} onClick={() => confirm('No one came after 15 minutes? Packages go back to the warehouse.') && run(`x-${s.apptId}`, () => noShow(s.apptId).then(unwrap), 'Marked missed. The family was told to rebook.')} className="col-span-2 text-sm font-semibold text-red-700 underline">No-show</button>}
                   </div>
                 )}
               </article>
